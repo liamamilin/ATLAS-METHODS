@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 from pathlib import Path
+import re
 import resource
 import sqlite3
 import sys
@@ -790,6 +791,12 @@ CONDITION_RULES = (
 )
 
 
+def condition_phrase_matches(value_id, phrase, text):
+    if value_id == 'authentication':
+        return bool(re.search(r'(?<![不非])(?<!不一定)' + re.escape(phrase) + r'(?!\s*(?:能力|功能|模块|机制))', text))
+    return phrase in text
+
+
 def parse_conditions(text):
     """Keep the original line. Accept only a closed phrase that appears inside it."""
     found = []
@@ -799,7 +806,7 @@ def parse_conditions(text):
             continue
         matched = False
         for dimension, value_id, role, phrases in CONDITION_RULES:
-            if any(phrase in stripped for phrase in phrases):
+            if any(condition_phrase_matches(value_id, phrase, stripped) for phrase in phrases):
                 found.append({
                     'dimension': dimension, 'value_id': value_id, 'role': role,
                     'quote': stripped, 'accepted': True, 'candidate': False,
@@ -959,6 +966,8 @@ def quote_mentions(dimension, value_id, quote):
     pattern = ADDITIONAL_PATTERNS.get((dimension, value_id))
     if pattern is not None:
         return bool(pattern.search(folded))
+    if dimension == 'requirements' and value_id == 'authentication':
+        return any(condition_phrase_matches(value_id, alias, folded) for alias in value_aliases(dimension, value_id))
     return any(alias and alias.casefold() in folded for alias in value_aliases(dimension, value_id))
 
 
@@ -967,7 +976,8 @@ def resolve_unique(dimension, quote):
     folded = (quote or '').casefold()
     scored = []
     for value_id in value_catalog().get(dimension) or []:
-        if (dimension, value_id) in ADDITIONAL_PATTERNS and not quote_mentions(dimension, value_id, quote):
+        explicit_alias = dimension == 'requirements' or (dimension, value_id) in ADDITIONAL_PATTERNS
+        if explicit_alias and not quote_mentions(dimension, value_id, quote):
             continue
         lengths = [len(alias) for alias in value_aliases(dimension, value_id) if alias and alias.casefold() in folded]
         if lengths:
@@ -1025,6 +1035,35 @@ def unique_quote_scope(skill, quote):
     if len(positions) == 1:
         return ('task', positions[0])
     return None
+
+
+def closed_phrase_candidates(skill, source_hash):
+    candidates = []
+    for condition in parse_conditions(supplied_text(skill)):
+        if not condition.get('accepted'):
+            continue
+        quote = condition['quote']
+        location = unique_quote_scope(skill, quote)
+        if location is None:
+            continue
+        level, position = location
+        scope = {'level': level}
+        if level == 'task':
+            scope['task_position'] = position
+        item = fact(skill['id'], scope, condition['dimension'], condition['value_id'],
+                    condition['role'], 'direct_explicit', quote, 'supplied_text', source_hash, 'closed_phrase')
+        item.update(program_evidence=True, provenance='rule_derived', rule_version=RULE_VERSION)
+        candidates.append(item)
+    return candidates
+
+
+def refresh_closed_phrase_candidates(annotation, skill, source_hash):
+    """Rebind unreviewed rule candidates from the fixed supply, including resumed drafts."""
+    annotation['facts'] = [
+        item for item in annotation['facts'] if item.get('method') != 'closed_phrase' or item.get('accepted')
+    ]
+    annotation['facts'].extend(closed_phrase_candidates(skill, source_hash))
+    dedupe_identical_facts(annotation)
 
 
 def program_evidence(skill, dimension, value_id, quote, task_position):
@@ -1923,19 +1962,7 @@ def run_enrichment(client, out, skills, *, phase='both', limit=48, cost_policy='
                     base = json.loads(json.dumps(previous['annotation']))
                 else:
                     base = map_record(skill, skill.get('tasks') or [], source_hash=source_hash, runtime_topics=runtime_topics)
-                for condition in parse_conditions(supplied_text(skill)):
-                    if not condition['accepted']:
-                        continue
-                    closed = fact(
-                        skill['id'], {'level': 'skill'}, condition['dimension'], condition['value_id'],
-                        condition['role'], 'direct_explicit', condition['quote'], 'supplied_text',
-                        source_hash, 'closed_phrase')
-                    closed['program_evidence'] = True
-                    closed['accepted'] = False
-                    closed['candidate'] = True
-                    closed['rule_version'] = RULE_VERSION
-                    base['facts'].append(closed)
-                dedupe_identical_facts(base)
+                refresh_closed_phrase_candidates(base, skill, source_hash)
                 attempt = Path(out) / 'attempts' / skill['id'] / ('review' if review else 'generate')
                 attempt.mkdir(parents=True, exist_ok=True)
                 title = ('ATLAS enrichment review ' if review else 'ATLAS enrichment generate ') + skill['id']

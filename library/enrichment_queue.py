@@ -13,8 +13,8 @@ from taxonomy import CATEGORIES
 
 from enrichment import (
     RULE_VERSION, TOOL_ROLES, TOOL_TAGS, axis_vocabulary_clause, catalog_lines,
-    dedupe_identical_facts, digest, fact, finalize, independent_review, map_record,
-    parse_conditions, program_evidence, source_digest, supplied_text, tool_role_from_text,
+    closed_phrase_candidates, dedupe_identical_facts, digest, fact, finalize, independent_review, map_record,
+    program_evidence, refresh_closed_phrase_candidates, source_digest, supplied_text, tool_role_from_text,
     value_catalog,
 )
 
@@ -90,19 +90,7 @@ def rule_candidates(skill, source_hash):
             item['provenance'] = 'rule_derived'
             item['rule_version'] = RULE_VERSION
             found.append(item)
-    for condition in parse_conditions(text):
-        if not condition.get('value_id'):
-            continue
-        item = fact(
-            skill['id'], {'level': 'skill'}, condition['dimension'], condition['value_id'],
-            condition['role'], 'direct_explicit', condition['quote'], 'supplied_text', source_hash, 'closed_phrase')
-        item['program_evidence'] = program_evidence(
-            skill, condition['dimension'], condition['value_id'], condition['quote'], None)
-        item['accepted'] = False
-        item['candidate'] = True
-        item['provenance'] = 'rule_derived'
-        item['rule_version'] = RULE_VERSION
-        found.append(item)
+    found.extend(closed_phrase_candidates(skill, source_hash))
     return found
 
 
@@ -1192,6 +1180,8 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
                 for skill in pack:
                     entry = _entry(ledger.load(), plan, arm, skill) or {}
                     annotation = entry.get('annotation') or map_record(skill, skill.get('tasks') or [], source_hash=source_digest(skill))
+                    refresh_closed_phrase_candidates(annotation, skill, source_digest(skill))
+                    bind_scope_task_ids(annotation, skill)
                     prepared[skill['id']] = annotation
                     rows.append((skill, annotation))
                 prompt = batch_review_prompt(rows)

@@ -92,6 +92,30 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
         self.assertTrue(all(item['program_evidence'] for item in annotation['facts']))
         self.assertTrue(all(not item['accepted'] for item in annotation['facts']))
 
+    def test_closed_phrase_rebinds_a_draft_to_the_supported_task_only(self):
+        from enrichment import closed_phrase_candidates, program_evidence, refresh_closed_phrase_candidates
+        from enrichment_queue import rule_candidates
+
+        row = {**skill(), 'summary': '操作指南。', 'tasks': [
+            {'position': 1, 'goal': '检查账号。', 'applicability': '发布前需要登录。'},
+            {'position': 2, 'goal': '使用 Python 生成本地报表。'},
+            {'position': 3, 'goal': '在项目中实现账号模块。', 'applicability': '需要登录能力时。'},
+            {'position': 4, 'goal': '预览报表。', 'applicability': '仅预览时不需要登录。'},
+        ]}
+        candidates = closed_phrase_candidates(row, 'source')
+        self.assertEqual(len(candidates), 1)
+        condition = candidates[0]
+        self.assertEqual(condition['scope'], {'level': 'task', 'task_position': 1})
+        self.assertEqual(condition['value_id'], 'authentication')
+        self.assertFalse(condition['accepted'])
+        self.assertFalse(program_evidence(row, 'requirements', 'authentication', '需要登录能力时。', 3))
+        self.assertFalse(program_evidence(row, 'requirements', 'authentication', '仅预览时不需要登录。', 4))
+        stale = dict(condition, scope={'level': 'skill'})
+        draft = {'facts': [stale]}
+        refresh_closed_phrase_candidates(draft, row, 'source')
+        self.assertEqual(draft['facts'], candidates)
+        self.assertEqual([item for item in rule_candidates(row, 'source') if item['method'] == 'closed_phrase'], candidates)
+
     def test_quality_review_execution_and_stale(self):
         self.assertEqual(derive_grade(None, [])['grade'], 'U')
         self.assertEqual(derive_grade({'independent': True, 'source_scope': 'summary', 'axes': {axis: 'unknown' for axis in AXES}}, [])['grade'], 'U')
