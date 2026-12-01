@@ -14,7 +14,7 @@ from taxonomy import CATEGORIES
 from enrichment import (
     ROLE_GUIDANCE, RULE_VERSION, TOOL_ROLES, TOOL_TAGS, axis_vocabulary_clause, catalog_lines,
     closed_phrase_candidates, dedupe_identical_facts, digest, fact, finalize, independent_review, map_record,
-    program_evidence, refresh_closed_phrase_candidates, source_digest, supplied_text, tool_role_from_text,
+    program_evidence, quote_mentions, refresh_closed_phrase_candidates, source_digest, supplied_text, tool_role_from_text,
     value_catalog,
 )
 
@@ -77,6 +77,8 @@ def rule_candidates(skill, source_hash):
         for value_id in value_catalog().get('tools') or []:
             aliases = [TOOL_TAGS[value_id][0], *TOOL_TAGS[value_id][1].split('|')]
             if not any(bounded_alias(stripped, alias) for alias in aliases):
+                continue
+            if not quote_mentions('tools', value_id, stripped):
                 continue
             role = tool_role_from_text(stripped, value_id) or 'mentioned'
             if role == 'required' and any(phrase in stripped for phrase in ('不要', '禁止', 'do not', "don't")):

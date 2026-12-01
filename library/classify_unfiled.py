@@ -210,18 +210,27 @@ class CostHalt(RuntimeError):
 
 class OpenCodeFreeClient:
     def __init__(self, executable, timeout=180, sleeper=time.sleep):
-        self.executable = executable
+        self.executable = os.fspath(executable)
+        if os.sep in self.executable:
+            self.executable = str(Path(self.executable).expanduser().resolve())
         self.timeout = timeout
         self.sleeper = sleeper
         self._mcp_lock = threading.Lock()
         self._mcp_servers = None
 
     def check_price(self):
-        result = subprocess.run(
-            [self.executable, 'api', 'model.list', '--standalone'],
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
-        )
+        # The workspace location can start unrelated plugins before it lists prices.
+        with tempfile.TemporaryDirectory(prefix='atlas-model-price-') as temp:
+            work = Path(temp).resolve()
+            (work / 'opencode.json').write_text(json.dumps(project_config([])), encoding='utf-8')
+            env = dict(os.environ, PWD=str(work))
+            result = subprocess.run(
+                [self.executable, 'api', 'model.list', '--standalone'],
+                cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+            )
         if result.returncode != 0:
+            if b'Location plugins did not finish activating' in result.stdout + result.stderr:
+                raise PriceStop('model.list location plugins did not activate; no classification request was sent')
             raise PriceStop('model.list failed; no classification request was sent')
         payload = json.loads(result.stdout)
         catalog = payload.get('data') if isinstance(payload, dict) else None

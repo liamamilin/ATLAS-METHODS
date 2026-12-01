@@ -12,7 +12,8 @@ class Reviewer:
     def __init__(self, session_id='fresh-review'):
         self.session_id = session_id
 
-    def request(self, prompt, title, attempt):
+    def request(self, prompt, title, attempt, timeout=None):
+        self.timeout = timeout
         self.payload = json.loads(prompt[prompt.index('{"source_scope"'):])
         decisions = [{'fact_id': item['fact_id'], 'decision': 'accept'} for item in self.payload['candidates']]
         return {'text': json.dumps({'axes': {'source_fidelity': 'limited'}, 'fact_decisions': decisions}),
@@ -69,6 +70,7 @@ class ScopeRepairTests(unittest.TestCase):
     def test_independent_review_repairs_only_target_and_preserves_rollback(self):
         fake = Reviewer()
         self.assertTrue(self.review(fake)['fee_proven_all'])
+        self.assertGreater(fake.timeout, 1)
         self.assertEqual(len(fake.payload['candidates']), 1)
         self.assertEqual(fake.payload['source']['tasks'][0]['position'], 1)
         self.assertEqual(fake.payload['candidates'][0]['scope']['task_position'], 1)

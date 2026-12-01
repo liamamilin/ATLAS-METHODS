@@ -157,6 +157,25 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
                          [(1, 'before_release', 'conditional')])
         self.assertFalse(found[0]['accepted'])
 
+    def test_excel_files_are_spreadsheet_evidence_and_application_examples_are_tools(self):
+        from enrichment import absorb_facts, resolve_unique
+
+        formats = '按统一字段整理，输出为 Excel/Word/PDF 等格式。'
+        task_quote = '例如在 Excel 中使用筛选功能。'
+        row = {**skill(), 'summary': formats, 'tasks': [{'position': 1, 'goal': task_quote}]}
+        annotation = absorb_facts(map_record(row, []), {'facts': [
+            {'dimension': 'tools', 'value_id': 'excel', 'role': 'optional', 'quote': formats},
+            {'dimension': 'output_kind', 'value_id': 'spreadsheet', 'role': 'optional', 'quote': formats},
+            {'dimension': 'tools', 'value_id': 'excel', 'role': 'mentioned', 'quote': task_quote},
+        ]}, row)
+        self.assertEqual([item['program_evidence'] for item in annotation['facts']], [False, True, True])
+        self.assertEqual(annotation['facts'][2]['role'], 'example')
+        self.assertEqual(annotation['facts'][2]['scope'], {'level': 'task', 'task_position': 1})
+        self.assertIsNone(resolve_unique('tools', '使用 Excel 文件作为输入。'))
+        self.assertIsNone(resolve_unique('tools', '保存 xlsx 文件。'))
+        self.assertEqual(resolve_unique('output_kind', '输出为 Excel/Word'), 'spreadsheet')
+        self.assertEqual(resolve_unique('tools', '使用Excel打开导出的数据。'), 'excel')
+
     def test_quality_review_execution_and_stale(self):
         self.assertEqual(derive_grade(None, [])['grade'], 'U')
         self.assertEqual(derive_grade({'independent': True, 'source_scope': 'summary', 'axes': {axis: 'unknown' for axis in AXES}}, [])['grade'], 'U')

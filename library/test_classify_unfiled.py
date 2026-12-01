@@ -6,7 +6,9 @@ import tempfile
 import threading
 import time
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import classify_unfiled
 from build import SCHEMA
@@ -20,6 +22,27 @@ from classify_unfiled import (
 
 SUMMARY = '根据目录摘要定位应用日志里的异常并给出检索范围。'
 TOPIC = '观测、日志与告警'
+
+
+class OpenCodePriceTests(unittest.TestCase):
+    def test_price_check_uses_an_isolated_location_and_real_cost_fields(self):
+        client = classify_unfiled.OpenCodeFreeClient('opencode')
+        locations = []
+
+        def query(command, *, cwd, env, **kwargs):
+            locations.append(cwd)
+            self.assertEqual(command, ['opencode', 'api', 'model.list', '--standalone'])
+            self.assertEqual(env['PWD'], str(cwd))
+            self.assertEqual(json.loads((cwd / 'opencode.json').read_text())['mcp']['servers'], {})
+            payload = {'data': [{'providerID': PROVIDER, 'id': MODEL_ID, 'enabled': True,
+                                 'status': 'active', 'cost': [{'input': 0, 'output': 0,
+                                                              'cache': {'read': 0, 'write': 0}}]}]}
+            return SimpleNamespace(returncode=0, stdout=json.dumps(payload).encode(), stderr=b'')
+
+        with patch('classify_unfiled.subprocess.run', side_effect=query):
+            self.assertEqual(client.check_price()['model'], MODEL)
+        self.assertEqual(len(locations), 1)
+        self.assertFalse(locations[0].exists())
 
 
 def free_usage(cost=0):

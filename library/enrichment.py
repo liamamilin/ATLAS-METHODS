@@ -38,6 +38,7 @@ TAG_ROLE_FILTERS = ('any', 'required', 'choice', 'prohibited', 'legacy')
 ROLE_GUIDANCE = (
     '选项用 optional 或 alternative，条件用 conditional，禁止用 prohibited；'
     '“不会覆盖文件”只是没有该副作用。风险引用同时保留动作和前面的条件或否定。'
+    'Excel 等应用只在证据说到实际使用该应用时标为 tools，Excel 文件和导出格式标到输入或输出的 spreadsheet。'
     '如果引用只在某项任务里，保留对应任务序号，避免将条件或风险扩大到整条记录。'
 )
 ALIASES = {
@@ -46,11 +47,11 @@ ALIASES = {
 }
 INPUT_KINDS = (
     'text', 'document', 'url', 'repository', 'structured_data', 'image', 'audio',
-    'video', 'database', 'api_payload', 'user_constraints',
+    'video', 'database', 'api_payload', 'user_constraints', 'spreadsheet',
 )
 OUTPUT_KINDS = (
     'report', 'document', 'code', 'dataset', 'visualization', 'image', 'audio',
-    'video', 'configuration', 'decision_or_plan', 'remote_state_change',
+    'video', 'configuration', 'decision_or_plan', 'remote_state_change', 'spreadsheet',
 )
 KIND_VALUES = (
     'reference_guide', 'execution_workflow', 'connector_integration', 'document_template',
@@ -60,12 +61,13 @@ VALUE_LABELS = {
     'input_kind': {
         'text': '文本', 'document': '文档', 'url': '链接', 'repository': '代码仓库',
         'structured_data': '结构化数据', 'image': '图片', 'audio': '音频', 'video': '视频',
-        'database': '数据库', 'api_payload': 'API 请求数据', 'user_constraints': '用户约束',
+        'database': '数据库', 'api_payload': 'API 请求数据', 'user_constraints': '用户约束', 'spreadsheet': '电子表格',
     },
     'output_kind': {
         'report': '报告', 'document': '文档', 'code': '代码', 'dataset': '数据集',
         'visualization': '可视化', 'image': '图片', 'audio': '音频', 'video': '视频',
         'configuration': '配置', 'decision_or_plan': '决策或计划', 'remote_state_change': '远程状态变更',
+        'spreadsheet': '电子表格',
     },
     'kind': {
         'reference_guide': '参考指南', 'execution_workflow': '执行流程', 'connector_integration': '连接器或集成',
@@ -111,6 +113,19 @@ EFFECT_OUTCOME = re.compile(r'结果|会|将|直接|自动|原地|就|will\s+|do
 FILE_OVERWRITE_PATTERN = re.compile(ADDITIONAL_PATTERNS['side_effects', 'file_overwrite'].pattern, re.IGNORECASE)
 RELEASE_EXCLUSION = re.compile(r'(?:不应|不得|不要|禁止|不允许|避免|不是|不适用)(?:在|于)?\s*$', re.IGNORECASE)
 RELEASE_EXCLUSION_AFTER = re.compile(r'^\s*(?:无需|不用|不得|不需要|不适用|不应)')
+EXCEL_FORMAT_TAIL = r'(?!\s*(?:[/／、]|文件|格式|表格|数据|工作簿|files?\b|formats?\b|workbooks?\b|data\b|spreadsheets?\b))'
+EXCEL_APPLICATION = re.compile(
+    r'在\s*(?:microsoft\s+)?excel\s*(?:中|内|里|上|打开|运行)'
+    r'|(?:使用|通过|用|启动|安装|运行|打开)\s*(?:microsoft\s+)?excel(?![a-z0-9_])' + EXCEL_FORMAT_TAIL
+    + r'|\b(?:use|using|open|automate|via|in|with)\s+(?:microsoft\s+)?excel\b' + EXCEL_FORMAT_TAIL
+    + r'|(?:microsoft\s+)?excel\s*(?:界面|菜单|插件|宏|vba\b|com\b|api\b|add-in\b)',
+    re.IGNORECASE,
+)
+SPREADSHEET_PHRASES = (
+    'xlsx|xls|spreadsheet|workbook|excel file|excel format|excel/word'
+    '|电子表格|表格文件|工作簿|excel文件|excel 文件|excel表格|excel格式|excel 格式|输出为 excel|导出为 excel'
+)
+SPREADSHEET_PATTERN = term_pattern(SPREADSHEET_PHRASES)
 RULE_VERSION = 'canonical-value/v1'
 
 
@@ -188,6 +203,8 @@ def empty_tags(tags):
 
 def tool_role_from_text(text, tool_id):
     folded = text.casefold()
+    if tool_id == 'excel' and not EXCEL_APPLICATION.search(folded):
+        return None
     label = TOOL_TAGS[tool_id][0].casefold()
     aliases = TOOL_TAGS[tool_id][1].casefold().split('|')
     if not any(alias in folded or label in folded for alias in aliases):
@@ -978,6 +995,8 @@ def value_aliases(dimension, value_id):
     if dimension == 'tools' and value_id in TOOL_TAGS:
         label, extra = TOOL_TAGS[value_id]
         return [label, *extra.split('|')]
+    if dimension in ('input_kind', 'output_kind') and value_id == 'spreadsheet':
+        return SPREADSHEET_PHRASES.split('|')
     if value_id in ADDITIONAL_TERMS.get(dimension, {}):
         return ADDITIONAL_TERMS[dimension][value_id][1].split('|')
     for rule_dimension, rule_value, _role, phrases in CONDITION_RULES:
@@ -988,6 +1007,10 @@ def value_aliases(dimension, value_id):
 
 def quote_mentions(dimension, value_id, quote):
     folded = (quote or '').casefold()
+    if dimension == 'tools' and value_id == 'excel':
+        return bool(EXCEL_APPLICATION.search(folded))
+    if dimension in ('input_kind', 'output_kind') and value_id == 'spreadsheet':
+        return bool(SPREADSHEET_PATTERN.search(folded))
     pattern = ADDITIONAL_PATTERNS.get((dimension, value_id))
     if pattern is not None:
         return bool(pattern.search(folded))
@@ -1001,7 +1024,8 @@ def resolve_unique(dimension, quote):
     folded = (quote or '').casefold()
     scored = []
     for value_id in value_catalog().get(dimension) or []:
-        explicit_alias = dimension == 'requirements' or (dimension, value_id) in ADDITIONAL_PATTERNS
+        explicit_alias = (dimension == 'requirements' or (dimension, value_id) in ADDITIONAL_PATTERNS
+                          or (dimension, value_id) == ('tools', 'excel') or value_id == 'spreadsheet')
         if explicit_alias and not quote_mentions(dimension, value_id, quote):
             continue
         lengths = [len(alias) for alias in value_aliases(dimension, value_id) if alias and alias.casefold() in folded]
@@ -1142,7 +1166,8 @@ def program_evidence(skill, dimension, value_id, quote, task_position):
         return False
     if not scope_supports(skill, quote, task_position):
         return False
-    if dimension in ('task_action', 'tools', 'requirements', 'side_effects', 'scenario') and not quote_mentions(dimension, value_id, quote):
+    needs_alias = dimension in ('task_action', 'tools', 'requirements', 'side_effects', 'scenario') or value_id == 'spreadsheet'
+    if needs_alias and not quote_mentions(dimension, value_id, quote):
         return False
     if dimension == 'tools':
         detected = tool_role_from_text(quote, value_id)
@@ -2064,7 +2089,11 @@ def run_enrichment(client, out, skills, *, phase='both', limit=48, cost_policy='
                     return
                 prompt = review_prompt(skill, base, numbered=repair is not None) if review else generation_prompt(skill)
                 (attempt / 'prompt.txt').write_text(prompt, encoding='utf-8')
-                reply = client.request(prompt, title, attempt)
+                if repair is None:
+                    reply = client.request(prompt, title, attempt)
+                else:
+                    remaining = max_runtime - (time.monotonic() - started)
+                    reply = client.request(prompt, title, attempt, timeout=max(1, int(remaining)))
                 from classify_unfiled import accept_cost, invalid_output_signal
                 usage = reply.get('usage') or {}
                 tools = reply.get('tool_events') or []

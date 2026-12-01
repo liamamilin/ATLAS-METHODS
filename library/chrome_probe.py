@@ -80,7 +80,7 @@ class ChromePage:
 
     def open(self, url):
         self._attach(url)
-        self.wait(lambda state: state['busy'] == 'false' and state['updated'] != '正在读取本机目录')
+        self.wait(lambda state: state.get('busy') == 'false' and state.get('updated') != '正在读取本机目录')
         return self
 
     def _attach(self, url):
