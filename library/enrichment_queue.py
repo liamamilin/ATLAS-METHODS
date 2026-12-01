@@ -203,7 +203,8 @@ def batch_review_prompt(rows):
         '逐条 record、逐条 fact 给 decision。decision 只能是 accept、reject、unknown。'
         '缺 decision、unknown、reject 都不是 accept。不要把一条 record 的 quote 或 fact_id 用到另一条上。'
         '返回 JSON：records 数组，每项含 record_id、source_hash、axes、fact_decisions。'
-        'fact_decisions 含 record_id、fact_id、dimension、value_id、role、quote、task_position、decision。'
+        '每个 fact_decisions 元素复制当前记录内的完整 fact_id 并给出 decision。证据和角色应从该 ID 对应的候选核对。'
+        '当候选是 prohibited 且证据明确禁止该动作时，禁止性就是支持这一角色的证据。'
         + ROLE_GUIDANCE + axis_vocabulary_clause() + '\n'
         + ''.join(blocks)
     )

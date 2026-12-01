@@ -104,8 +104,9 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
             {'position': 4, 'goal': '预览报表。', 'applicability': '仅预览时不需要登录。'},
         ]}
         candidates = closed_phrase_candidates(row, 'source')
-        self.assertEqual(len(candidates), 1)
-        condition = candidates[0]
+        conditions = [item for item in candidates if item['dimension'] == 'requirements']
+        self.assertEqual(len(conditions), 1)
+        condition = conditions[0]
         self.assertEqual(condition['scope'], {'level': 'task', 'task_position': 1})
         self.assertEqual(condition['value_id'], 'authentication')
         self.assertFalse(condition['accepted'])
@@ -142,6 +143,19 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
         ]}, row)
         self.assertEqual([item['program_evidence'] for item in annotation['facts']], [False, True, False])
         self.assertEqual(annotation['facts'][1]['scope'], {'level': 'task', 'task_position': 2})
+
+    def test_release_rule_uses_declared_applicability_and_keeps_audit_pending(self):
+        from enrichment import closed_phrase_candidates
+
+        row = {**skill(), 'summary': '发布前后的通用说明。', 'tasks': [
+            {'position': 1, 'applicability': '在测试环境或发布前验证配置时。'},
+            {'position': 2, 'applicability': '不要在发布前执行，只在上线后检查。'},
+            {'position': 3, 'applicability': '发布前无需运行此任务。', 'goal': '收到发布前的工单。'},
+        ]}
+        found = [item for item in closed_phrase_candidates(row, 'source') if item['dimension'] == 'scenario']
+        self.assertEqual([(item['scope']['task_position'], item['value_id'], item['role']) for item in found],
+                         [(1, 'before_release', 'conditional')])
+        self.assertFalse(found[0]['accepted'])
 
     def test_quality_review_execution_and_stale(self):
         self.assertEqual(derive_grade(None, [])['grade'], 'U')

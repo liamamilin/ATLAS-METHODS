@@ -109,6 +109,8 @@ EFFECT_PREFIX = re.compile(
 EFFECT_CONDITION = re.compile(r'除非|仅当|只有|(?:如|若|当)[^。，、；]{0,32}(?:选择|明确|要求|允许)|\bunless\b|\bonly if\b', re.IGNORECASE)
 EFFECT_OUTCOME = re.compile(r'结果|会|将|直接|自动|原地|就|will\s+|does\s+', re.IGNORECASE)
 FILE_OVERWRITE_PATTERN = re.compile(ADDITIONAL_PATTERNS['side_effects', 'file_overwrite'].pattern, re.IGNORECASE)
+RELEASE_EXCLUSION = re.compile(r'(?:不应|不得|不要|禁止|不允许|避免|不是|不适用)(?:在|于)?\s*$', re.IGNORECASE)
+RELEASE_EXCLUSION_AFTER = re.compile(r'^\s*(?:无需|不用|不得|不需要|不适用|不应)')
 RULE_VERSION = 'canonical-value/v1'
 
 
@@ -344,7 +346,8 @@ def scope_key(fact_item):
     scope = fact_item.get('scope') or {}
     if scope.get('level') == 'skill':
         return ('skill',)
-    return ('task', scope.get('task_position'), scope.get('task_id'))
+    position = scope.get('task_position')
+    return ('task', position) if position is not None else ('task_id', scope.get('task_id'))
 
 
 def satisfies(fact_item, dimension, values, role):
@@ -1079,6 +1082,27 @@ def file_overwrite_evidence(text):
             yield clause.strip(), roles.pop()
 
 
+def release_candidates(skill, source_hash):
+    pattern = ADDITIONAL_PATTERNS['scenario', 'before_release']
+    for task in skill.get('tasks') or []:
+        position = task.get('position')
+        applicability = task.get('applicability') or ''
+        if position is None:
+            continue
+        for clause in EVIDENCE_CLAUSE.findall(applicability):
+            quote = clause.strip()
+            folded = quote.casefold()
+            if not any(not RELEASE_EXCLUSION.search(folded[:match.start()])
+                       and not RELEASE_EXCLUSION_AFTER.match(folded[match.end():])
+                       for match in pattern.finditer(folded)):
+                continue
+            item = fact(skill['id'], {'level': 'task', 'task_position': position},
+                        'scenario', 'before_release', 'conditional', 'direct_explicit',
+                        quote, 'task_applicability', source_hash, 'closed_phrase')
+            item.update(program_evidence=True, provenance='rule_derived', rule_version=RULE_VERSION)
+            yield item
+
+
 def closed_phrase_candidates(skill, source_hash):
     candidates = []
     text = supplied_text(skill)
@@ -1100,7 +1124,7 @@ def closed_phrase_candidates(skill, source_hash):
                     condition['role'], 'direct_explicit', quote, 'supplied_text', source_hash, 'closed_phrase')
         item.update(program_evidence=True, provenance='rule_derived', rule_version=RULE_VERSION)
         candidates.append(item)
-    return candidates
+    return [*candidates, *release_candidates(skill, source_hash)]
 
 
 def refresh_closed_phrase_candidates(annotation, skill, source_hash):
@@ -1908,7 +1932,7 @@ def generation_prompt(skill):
     )
 
 
-def review_prompt(skill, annotation):
+def review_prompt(skill, annotation, *, numbered=False):
     visible = [{
         'fact_id': item.get('fact_id'), 'dimension': item['dimension'], 'value_id': item.get('value_id'),
         'role': item.get('role'), 'value_status': item.get('value_status'),
@@ -1924,7 +1948,13 @@ def review_prompt(skill, annotation):
         + 'fact_decisions 的每一项含 fact_id、dimension、value_id、role、quote、task_position、decision。'
         'decision 只能是 accept、reject、unknown。只有 decision 为 accept 的那一条会进入可筛选值；unknown 保持候选。\n'
         + json.dumps({
-            'source_scope': 'summary_and_tasks', 'source': supplied_text(skill), 'candidates': visible,
+            'source_scope': 'summary_and_tasks',
+            'source': {
+                'summary': skill.get('summary') or '',
+                'tasks': [{key: task.get(key) for key in ('position', 'goal', 'applicability', 'outputs')}
+                          for task in skill.get('tasks') or []],
+            } if numbered else supplied_text(skill),
+            'candidates': visible,
         }, ensure_ascii=False)
     )
 
@@ -1947,7 +1977,7 @@ def turns_allow_resume(state):
 
 def run_enrichment(client, out, skills, *, phase='both', limit=48, cost_policy='strict', workers=10,
                    max_requests=96, max_runtime=1500, after='', manifest=None, runtime_topics=None,
-                   resume_provider_invalid=False):
+                   resume_provider_invalid=False, scope_repairs=None):
     """Generate, then review, through the same free-model client. Phases do not run 10+10."""
     from concurrent.futures import ThreadPoolExecutor
     import threading
@@ -2012,21 +2042,27 @@ def run_enrichment(client, out, skills, *, phase='both', limit=48, cost_policy='
                 peak['n'] = max(peak['n'], peak['current'])
             entered = True
             try:
+                repair = scope_repairs[skill['id']] if scope_repairs is not None else None
                 if review and previous and previous.get('annotation'):
                     base = json.loads(json.dumps(previous['annotation']))
                 else:
                     base = map_record(skill, skill.get('tasks') or [], source_hash=source_hash, runtime_topics=runtime_topics)
-                refresh_closed_phrase_candidates(base, skill, source_hash)
+                if repair is None:
+                    refresh_closed_phrase_candidates(base, skill, source_hash)
+                elif not review or digest(base) != repair['candidate_digest']:
+                    raise ValueError('scope review candidates changed after preparation')
                 attempt = Path(out) / 'attempts' / skill['id'] / ('review' if review else 'generate')
                 attempt.mkdir(parents=True, exist_ok=True)
                 title = ('ATLAS enrichment review ' if review else 'ATLAS enrichment generate ') + skill['id']
+                if repair is not None:
+                    title = 'ATLAS scope review ' + skill['id']
                 if stop.is_set():
                     with gate:
                         calls['n'] -= 1
                         peak['current'] = max(0, peak['current'] - 1)
                     entered = False
                     return
-                prompt = review_prompt(skill, base) if review else generation_prompt(skill)
+                prompt = review_prompt(skill, base, numbered=repair is not None) if review else generation_prompt(skill)
                 (attempt / 'prompt.txt').write_text(prompt, encoding='utf-8')
                 reply = client.request(prompt, title, attempt)
                 from classify_unfiled import accept_cost, invalid_output_signal
@@ -2062,12 +2098,15 @@ def run_enrichment(client, out, skills, *, phase='both', limit=48, cost_policy='
                 payload = json.loads(reply.get('text') or '{}')
                 if review:
                     generation = previous or {}
+                    context_hash = digest(prompt) if repair is not None else digest(title)
                     verdict = independent_review(
                         {'session_id': generation.get('session_id'), 'context_hash': generation.get('context_hash'),
                          'model': 'opencode-go/iceman-contributor-free'},
-                        {'session_id': reply.get('session_id'), 'context_hash': digest(title),
+                        {'session_id': reply.get('session_id'), 'context_hash': context_hash,
                          'model': 'opencode-go/iceman-contributor-free'})
-                    if not verdict['accepted']:
+                    reused_scope_session = repair is not None and (
+                        not reply.get('session_id') or reply.get('session_id') == repair['prior_review_session_id'])
+                    if not verdict['accepted'] or reused_scope_session:
                         base['quality'] = {'grade': 'U', 'model_review': 'rejected_not_independent', 'execution': 'not_run'}
                     else:
                         settle_review(base, payload, skill)
@@ -2077,7 +2116,8 @@ def run_enrichment(client, out, skills, *, phase='both', limit=48, cost_policy='
                                        'rule_version': RULE_VERSION}
                 entry = {
                     'phase': 'reviewed' if review else 'generated', 'source_hash': source_hash,
-                    'session_id': reply.get('session_id'), 'context_hash': digest(title),
+                    'session_id': reply.get('session_id'),
+                    'context_hash': digest(prompt) if repair is not None else digest(title),
                     'cost_accounting': accounting, 'fee_proven': accounting == 'verified_zero',
                     'turns': (reply.get('usage') or {}).get('turns') or [],
                     'annotation': base,
