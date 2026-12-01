@@ -33,6 +33,13 @@ AXES = (
 )
 AXIS_VALUES = ('unknown', 'pass', 'limited', 'fail', 'not_applicable')
 STRONG_ROLES = {'required', 'conditional'}
+CHOICE_ROLES = {'optional', 'alternative'}
+TAG_ROLE_FILTERS = ('any', 'required', 'choice', 'prohibited', 'legacy')
+ROLE_GUIDANCE = (
+    '选项用 optional 或 alternative，条件用 conditional，禁止用 prohibited；'
+    '“不会覆盖文件”只是没有该副作用。风险引用同时保留动作和前面的条件或否定。'
+    '如果引用只在某项任务里，保留对应任务序号，避免将条件或风险扩大到整条记录。'
+)
 ALIASES = {
     'postgres': 'postgresql', 'postgresql': 'postgresql', 'google sheets': 'gsheets',
     'google sheet': 'gsheets', '谷歌表格': 'gsheets',
@@ -77,7 +84,7 @@ ADDITIONAL_TERMS = {
         'new_project': ('新项目初始化', '从零创建项目|新建项目时|新项目初始化|greenfield project|starting a new project'),
     },
     'side_effects': {
-        'file_overwrite': ('覆盖文件', '覆盖已有文件|覆盖现有文件|覆盖原文件|覆盖同名文件|overwrite existing file|overwrite the original file'),
+        'file_overwrite': ('覆盖文件', '覆盖已有文件|覆盖已有输出文件|覆盖现有文件|覆盖原文件|覆盖同名文件|覆盖输入文件|overwrite existing file|overwrite the original file'),
         'data_deletion': ('删除数据', '永久删除|删除现有数据|清空数据库|permanently delete|delete existing data'),
         'external_publication': ('公开发布', '发布到公开|公开发布|公开可见|publish publicly|make publicly visible'),
         'network_transfer': ('向外部服务传输', '上传到第三方|发送至外部服务|上传至外部服务|upload to a third-party|send to an external service'),
@@ -89,6 +96,19 @@ ADDITIONAL_PATTERNS = {
     for dimension, terms in ADDITIONAL_TERMS.items()
     for key, (_label, phrases) in terms.items()
 }
+EVIDENCE_CLAUSE = re.compile(r'[^。；！？;\n]+')
+EFFECT_PREFIX = re.compile(
+    r'(?P<prohibited>不得|禁止|不要|严禁|不应|不可|不可以|do not|never)\s*$'
+    r'|(?P<negative>不会|尽量不|而非|不)\s*$'
+    r'|(?P<alternative>或者|或|\bor)\s*$'
+    r'|(?P<optional>可选(?:地)?|也可以|也可|可以|可|optionally)\s*$'
+    r'|(?P<required>必须|总是|always|must)\s*$'
+    r'|(?P<example>例如|比如|for example[, ]*)\s*$',
+    re.IGNORECASE,
+)
+EFFECT_CONDITION = re.compile(r'除非|仅当|只有|(?:如|若|当)[^。，、；]{0,32}(?:选择|明确|要求|允许)|\bunless\b|\bonly if\b', re.IGNORECASE)
+EFFECT_OUTCOME = re.compile(r'结果|会|将|直接|自动|原地|就|will\s+|does\s+', re.IGNORECASE)
+FILE_OVERWRITE_PATTERN = re.compile(ADDITIONAL_PATTERNS['side_effects', 'file_overwrite'].pattern, re.IGNORECASE)
 RULE_VERSION = 'canonical-value/v1'
 
 
@@ -341,6 +361,8 @@ def satisfies(fact_item, dimension, values, role):
         return True
     if role == 'required':
         return fact_item.get('role') in STRONG_ROLES
+    if role == 'choice':
+        return fact_item.get('role') in CHOICE_ROLES
     return fact_item.get('role') == role
 
 
@@ -1012,7 +1034,7 @@ def scope_supports(skill, quote, task_position):
     positions = quote_positions(skill, quote)
     in_summary = bool(quote) and quote in (skill.get('summary') or '')
     if task_position is None:
-        return in_summary or bool(positions)
+        return in_summary
     return task_position in positions
 
 
@@ -1037,11 +1059,35 @@ def unique_quote_scope(skill, quote):
     return None
 
 
+def file_overwrite_evidence(text):
+    """Yield literal clauses with an explicit effect role, excluding factual negations."""
+    for clause in EVIDENCE_CLAUSE.findall(text):
+        roles = set()
+        for match in FILE_OVERWRITE_PATTERN.finditer(clause):
+            prefix = clause[:match.start()]
+            # The closest clause keeps a later alternative separate from an earlier negation.
+            local = re.split(r'[，,、：:]', prefix)[-1]
+            marker = EFFECT_PREFIX.search(local)
+            if marker:
+                roles.add(marker.lastgroup)
+            elif (EFFECT_CONDITION.search(local) or re.search(r'时(?:会|才|可能)?\s*$', local)
+                  or re.match(r'时(?![间刻代])', clause[match.end():])):
+                roles.add('conditional')
+            elif EFFECT_OUTCOME.search(local[-12:]):
+                roles.add('required')
+        if len(roles) == 1 and 'negative' not in roles:
+            yield clause.strip(), roles.pop()
+
+
 def closed_phrase_candidates(skill, source_hash):
     candidates = []
-    for condition in parse_conditions(supplied_text(skill)):
-        if not condition.get('accepted'):
-            continue
+    text = supplied_text(skill)
+    explicit = [condition for condition in parse_conditions(text) if condition.get('accepted')]
+    explicit.extend(
+        {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'role': role, 'quote': quote}
+        for quote, role in file_overwrite_evidence(text)
+    )
+    for condition in explicit:
         quote = condition['quote']
         location = unique_quote_scope(skill, quote)
         if location is None:
@@ -1146,6 +1192,14 @@ def absorb_facts(annotation, payload, skill):
                 _level, task_position = located
                 scope_status = 'rebound_to_unique_location'
         evidenced = program_evidence(skill_row, dimension, value, quote, task_position) if value else False
+        if dimension == 'side_effects' and value == 'file_overwrite' and quote_ok:
+            # A short model quote can omit the qualifier preceding the action.
+            contexts = {
+                context_role for context, context_role in file_overwrite_evidence(text)
+                if (quote in context or context in quote) and scope_supports(skill_row, context, task_position)
+            }
+            quoted_roles = {context_role for _, context_role in file_overwrite_evidence(quote)}
+            evidenced = scope_supports(skill_row, quote, task_position) and contexts == {role} and quoted_roles == {role}
         item = fact(
             annotation['record_id'],
             {'level': 'task', 'task_position': task_position} if task_position is not None else {'level': 'skill'},
@@ -1845,7 +1899,7 @@ def generation_prompt(skill):
         'dimension 只能是下面的键。value_id 只能是该维度列出的规范 id；词表里没有的词把 value_id 留空，并把新词放进 proposed_value，不要自己写成已接受。'
         'role 只能是 ' + ', '.join(TOOL_ROLES) + '。例子、禁止和替代不能写成 required。'
         'task_position 使用任务序号；引用只在摘要里就不要填 task_position。'
-        '规范词表版本 ' + RULE_VERSION + '。\n'
+        + ROLE_GUIDANCE + '规范词表版本 ' + RULE_VERSION + '。\n'
         + catalog_lines()
         + '\n假例子，不是用户材料：\n'
         + json.dumps(example, ensure_ascii=False)
@@ -1866,7 +1920,7 @@ def review_prompt(skill, annotation):
         '不要沿用生成会话，不要看生成者的推理。供给只有 summary 和 tasks，source_fidelity 不能写成 pass。'
         '无 quote、引用不在供给里、value_id 不在词表、引用属于另一个任务，或把否定句当成 required 的，decision 写 reject。'
         '某一条候选证据不够时，这条 fact 的 decision 写 unknown，不要因为其它轴通过就接受全部候选。'
-        '返回 JSON：' + axis_vocabulary_clause()
+        + ROLE_GUIDANCE + '返回 JSON：' + axis_vocabulary_clause()
         + 'fact_decisions 的每一项含 fact_id、dimension、value_id、role、quote、task_position、decision。'
         'decision 只能是 accept、reject、unknown。只有 decision 为 accept 的那一条会进入可筛选值；unknown 保持候选。\n'
         + json.dumps({

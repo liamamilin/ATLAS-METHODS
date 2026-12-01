@@ -12,7 +12,7 @@ import time
 from taxonomy import CATEGORIES
 
 from enrichment import (
-    RULE_VERSION, TOOL_ROLES, TOOL_TAGS, axis_vocabulary_clause, catalog_lines,
+    ROLE_GUIDANCE, RULE_VERSION, TOOL_ROLES, TOOL_TAGS, axis_vocabulary_clause, catalog_lines,
     closed_phrase_candidates, dedupe_identical_facts, digest, fact, finalize, independent_review, map_record,
     program_evidence, refresh_closed_phrase_candidates, source_digest, supplied_text, tool_role_from_text,
     value_catalog,
@@ -179,6 +179,7 @@ def batch_generation_prompt(skills):
         + '\nquote 必须是该 record 自己 TEXT 里的连续原文。不要引用另一条 record。'
         '否定句不能写成 required。value_id 不在词表就留空并写 proposed_value，不要自己写成已接受。'
         'task_position 只能是这段 quote 实际出现的任务序号。\n'
+        + ROLE_GUIDANCE + '\n'
         + ''.join(blocks)
     )
 
@@ -190,6 +191,7 @@ def batch_review_prompt(rows):
             'fact_id': item.get('fact_id'), 'dimension': item.get('dimension'), 'value_id': item.get('value_id'),
             'role': item.get('role'), 'quote': item.get('quote'), 'scope': item.get('scope'),
             'provenance': item.get('provenance') or item.get('method'),
+            'program_evidence': item.get('program_evidence'),
         } for item in annotation.get('facts') or [] if item.get('support') != 'legacy_unverified']
         blocks.append(
             'RECORD\nid: ' + skill['id'] + '\nsource_hash: ' + source_digest(skill) + '\nTEXT\n'
@@ -202,7 +204,7 @@ def batch_review_prompt(rows):
         '缺 decision、unknown、reject 都不是 accept。不要把一条 record 的 quote 或 fact_id 用到另一条上。'
         '返回 JSON：records 数组，每项含 record_id、source_hash、axes、fact_decisions。'
         'fact_decisions 含 record_id、fact_id、dimension、value_id、role、quote、task_position、decision。'
-        + axis_vocabulary_clause() + '\n'
+        + ROLE_GUIDANCE + axis_vocabulary_clause() + '\n'
         + ''.join(blocks)
     )
 

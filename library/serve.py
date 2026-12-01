@@ -13,6 +13,7 @@ import re
 import sqlite3
 from urllib.parse import parse_qs, quote, urlsplit
 
+from enrichment import TAG_ROLE_FILTERS
 from search import search_text
 from task_search import ACTION_TAGS, ANY_TAG_QUERY, TASK_HITS, TOOL_TAGS, available, match_query
 from taxonomy import CATEGORIES, LABELS, UNSORTED_TOPIC
@@ -221,7 +222,7 @@ def enrichment_ids(con, params):
     chosen2 = value(params, 'evalue2', 80)
     same = value(params, 'esame', 2)
     role = value(params, 'erole', 16)
-    if role not in ('required', 'legacy'):
+    if role not in TAG_ROLE_FILTERS:
         role = 'any'
     filters = []
     if dimension:
@@ -270,7 +271,7 @@ def enrichment_meta(con, task_tags):
     except (OSError, ValueError):
         annotations = None
     active_ids = {row[0] for row in con.execute('SELECT id FROM skills')} if annotations else set()
-    counts = {role: Counter() for role in ('any', 'required', 'legacy')}
+    counts = {role: Counter() for role in TAG_ROLE_FILTERS}
     records = tagged = 0
     for annotation in annotations or []:
         if annotation['record_id'] not in active_ids:

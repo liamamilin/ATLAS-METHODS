@@ -5,6 +5,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
 
 from enrichment import (
     ADDITIONAL_PATTERNS, DIMENSIONS, Store, connect_readonly,
@@ -12,7 +13,32 @@ from enrichment import (
 )
 
 
-def audit(database, enrichment, snapshot=None):
+def write_pending(out, states, signal_ids, accepted_ids, snapshot, catalogue_as_of):
+    missing = defaultdict(list)
+    for (dimension, value_id), ids in sorted(signal_ids.items()):
+        for record_id in ids - accepted_ids[dimension, value_id]:
+            missing[record_id].append({'dimension': dimension, 'value_id': value_id})
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode='w', encoding='utf-8', dir=out.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            count = 0
+            for record_id, state in sorted(states.items()):
+                if state == 'annotation_with_value' and record_id not in missing:
+                    continue
+                row = {'record_id': record_id, 'state': state, 'candidate_signals': missing.get(record_id, []),
+                       'snapshot': snapshot, 'catalogue_as_of': catalogue_as_of}
+                stream.write(json.dumps(row, ensure_ascii=False) + '\n')
+                count += 1
+            stream.close()
+            temporary.replace(out)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return count
+
+
+def audit(database, enrichment, snapshot=None, pending_out=None):
     folder = Path(enrichment)
     if snapshot is None:
         current = Store(folder).current()
@@ -31,7 +57,7 @@ def audit(database, enrichment, snapshot=None):
     signal_ids = defaultdict(set)
     accepted_ids = defaultdict(set)
     legacy_ids = defaultdict(set)
-    states = Counter()
+    record_states = {}
     review_statuses = Counter()
     with closing(connect_readonly(database)) as connection:
         connection.execute('BEGIN')
@@ -41,7 +67,7 @@ def audit(database, enrichment, snapshot=None):
         for record_id in active:
             annotation = annotations.get(record_id)
             if annotation is None:
-                states['unannotated'] += 1
+                record_states[record_id] = 'unannotated'
                 continue
             tag_keys = set()
             for item in annotation.get('facts', []):
@@ -50,7 +76,7 @@ def audit(database, enrichment, snapshot=None):
                     tag_keys.add((dimension, value_id))
             for key in tag_keys:
                 accepted_ids[key].add(record_id)
-            states['annotation_with_value' if tag_keys else 'annotation_without_value'] += 1
+            record_states[record_id] = 'annotation_with_value' if tag_keys else 'annotation_without_value'
             review_statuses[(annotation.get('quality') or {}).get('model_review') or 'untracked'] += 1
 
         for record_id, text in connection.execute('SELECT id, summary FROM skills'):
@@ -71,7 +97,8 @@ def audit(database, enrichment, snapshot=None):
                 if task_tags.get(kind):
                     legacy_ids[kind].add(record_id)
 
-    return {
+    states = Counter(record_states.values())
+    report = {
         'catalogue_as_of': meta.get('as_of'), 'snapshot': snapshot,
         'representatives': len(active), 'tasks': task_count,
         'unfiled': sum(row['label_from'] == 'unfiled' for row in rows),
@@ -94,6 +121,9 @@ def audit(database, enrichment, snapshot=None):
         ],
         'source_signal_scope': 'Literal candidates in summaries and tasks. Counts do not estimate recall or quality.',
     }
+    if pending_out is not None:
+        report['pending_rows'] = write_pending(pending_out, record_states, signal_ids, accepted_ids, snapshot, meta.get('as_of'))
+    return report
 
 
 def main():
@@ -102,8 +132,9 @@ def main():
     parser.add_argument('--enrichment', type=Path, default=Path('data/library/enrichment'))
     parser.add_argument('--snapshot', help='Check this historical enrichment snapshot against the specified catalogue')
     parser.add_argument('--out', type=Path, help='Save a local copy of the printed report')
+    parser.add_argument('--pending-out', type=Path, help='Write pending representatives and unchecked signals as local JSONL')
     args = parser.parse_args()
-    result = audit(args.database, args.enrichment, args.snapshot)
+    result = audit(args.database, args.enrichment, args.snapshot, args.pending_out)
     output = json.dumps(result, ensure_ascii=False, indent=2) + '\n'
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

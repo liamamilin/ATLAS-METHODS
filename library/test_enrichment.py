@@ -87,7 +87,8 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
         self.assertFalse(program_evidence(row, 'scenario', label, '在上线前核对发布清单', 2))
         annotation = absorb_facts(map_record(row, row['tasks']), {'facts': [
             {'dimension': 'scenario', 'value_id': label, 'quote': '在上线前核对发布清单', 'task_position': 1},
-            {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'quote': '覆盖现有文件', 'task_position': 2},
+            {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'role': 'conditional',
+             'quote': '导出同名文件时会覆盖现有文件', 'task_position': 2},
         ]}, row)
         self.assertTrue(all(item['program_evidence'] for item in annotation['facts']))
         self.assertTrue(all(not item['accepted'] for item in annotation['facts']))
@@ -115,6 +116,32 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
         refresh_closed_phrase_candidates(draft, row, 'source')
         self.assertEqual(draft['facts'], candidates)
         self.assertEqual([item for item in rule_candidates(row, 'source') if item['method'] == 'closed_phrase'], candidates)
+
+    def test_overwrite_evidence_preserves_optional_prohibited_and_factual_negation(self):
+        from enrichment import absorb_facts, closed_phrase_candidates
+
+        row = {**skill(), 'summary': '两种方式。', 'tasks': [
+            {'position': 1, 'goal': '优化图像。', 'applicability': '输出到新目录或覆盖原文件。'},
+            {'position': 2, 'goal': '不得覆盖原文件。'},
+            {'position': 3, 'goal': '仅预览更改，预览不会覆盖原文件。'},
+            {'position': 4, 'goal': '写入新的成果文件，除非用户明确要求覆盖原文件。'},
+        ]}
+        candidates = closed_phrase_candidates(row, 'source')
+        self.assertEqual([(item['scope']['task_position'], item['role']) for item in candidates],
+                         [(1, 'alternative'), (2, 'prohibited'), (4, 'conditional')])
+        self.assertTrue(all(item['value_id'] == 'file_overwrite' and not item['accepted'] for item in candidates))
+
+        annotation = map_record(row, row['tasks'])
+        absorb_facts(annotation, {'facts': [
+            {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'role': 'required',
+             'quote': '覆盖原文件', 'task_position': 2},
+            {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'role': 'prohibited',
+             'quote': '不得覆盖原文件', 'task_position': None},
+            {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'role': 'required',
+             'quote': '覆盖原文件', 'task_position': None},
+        ]}, row)
+        self.assertEqual([item['program_evidence'] for item in annotation['facts']], [False, True, False])
+        self.assertEqual(annotation['facts'][1]['scope'], {'level': 'task', 'task_position': 2})
 
     def test_quality_review_execution_and_stale(self):
         self.assertEqual(derive_grade(None, [])['grade'], 'U')
@@ -1497,7 +1524,8 @@ print(json.dumps({'type': 'text', 'sessionID': 'ses-' + title[-6:], 'part': {'te
             self.assertEqual(legacy['facets']['topics'][0]['count'], 2)
             self.assertEqual(legacy_pair['total'], 0)
             self.assertEqual([item['id'] for item in legacy_pair_separate['items']], ['3' * 32])
-            self.assertEqual(meta['values']['output_kind']['image'], {'label': '图片', 'any': 2, 'required': 0, 'legacy': 0})
+            self.assertEqual(meta['values']['output_kind']['image'],
+                             {'label': '图片', 'any': 2, 'required': 0, 'choice': 0, 'prohibited': 0, 'legacy': 0})
             self.assertEqual(plain['total'], 3)
 
     def test_identical_rejected_closed_phrase_collapses_without_new_acceptance(self):
