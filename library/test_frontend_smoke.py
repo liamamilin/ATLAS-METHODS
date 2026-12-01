@@ -189,6 +189,24 @@ class FrontendSmokeTests(unittest.TestCase):
         self.assertFalse(state['toolHidden'])
         page.shot(str(Path(shots) / 'smoke-list.png') if shots else None)
         page.evaluate('''(() => {
+            document.getElementById('tag-filters').open = true;
+            for (const [id, value] of [['erole', 'legacy'], ['edim', 'tools']]) {
+                const select = document.getElementById(id);
+                select.value = value;
+                select.dispatchEvent(new Event('change'));
+            }
+        })()''')
+        self.assertIn('React', page.evaluate('document.getElementById("evalue").innerText'))
+        self.assertIn('2 条', page.evaluate('document.getElementById("result-count").textContent'))
+        page.evaluate('''(() => {
+            const select = document.getElementById('evalue');
+            select.value = 'react';
+            select.dispatchEvent(new Event('change'));
+        })()''')
+        page.wait(lambda item: item['cards'] == ['条目甲'])
+        page.evaluate('document.getElementById("clear").click()')
+        page.wait(lambda item: set(item['cards']) == {'条目甲', '条目乙'})
+        page.evaluate('''(() => {
             document.getElementById('query').value = '为列表进入详情加上视图过渡';
             document.getElementById('search-form').requestSubmit();
         })()''')

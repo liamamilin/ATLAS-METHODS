@@ -13,7 +13,7 @@ import time
 
 from classification_overrides import static_topics
 from task_search import ACTION_TAGS, TOOL_TAGS
-from taxonomy import CATEGORIES, LABELS, UNSORTED_TOPIC
+from taxonomy import CATEGORIES, LABELS, UNSORTED_TOPIC, term_pattern
 
 SCHEMA = 'atlas-skill-enrichment/v0.1'
 DIMENSIONS = (
@@ -48,6 +48,46 @@ KIND_VALUES = (
     'reference_guide', 'execution_workflow', 'connector_integration', 'document_template',
     'router_or_orchestrator', 'scaffold', 'placeholder', 'deprecated_redirect',
 )
+VALUE_LABELS = {
+    'input_kind': {
+        'text': '文本', 'document': '文档', 'url': '链接', 'repository': '代码仓库',
+        'structured_data': '结构化数据', 'image': '图片', 'audio': '音频', 'video': '视频',
+        'database': '数据库', 'api_payload': 'API 请求数据', 'user_constraints': '用户约束',
+    },
+    'output_kind': {
+        'report': '报告', 'document': '文档', 'code': '代码', 'dataset': '数据集',
+        'visualization': '可视化', 'image': '图片', 'audio': '音频', 'video': '视频',
+        'configuration': '配置', 'decision_or_plan': '决策或计划', 'remote_state_change': '远程状态变更',
+    },
+    'kind': {
+        'reference_guide': '参考指南', 'execution_workflow': '执行流程', 'connector_integration': '连接器或集成',
+        'document_template': '文档模板', 'router_or_orchestrator': '路由或编排',
+        'scaffold': '项目脚手架', 'placeholder': '占位材料', 'deprecated_redirect': '弃用或重定向',
+    },
+    'requirements': {'authentication': '登录认证', 'network': '网络连接', 'permission': '权限'},
+    'side_effects': {'secrets_handling': '密钥处理'},
+}
+# The phrases are evidence anchors for generated candidates. They do not assign tags or roles.
+ADDITIONAL_TERMS = {
+    'scenario': {
+        'before_release': ('发布前', '发布前|上线前|before release|before deployment'),
+        'production_incident': ('线上故障', '生产故障|线上故障|生产事故|production incident|production outage'),
+        'data_migration': ('迁移存量数据', '迁移现有数据|数据迁移期间|迁移数据库时|during data migration|migrating an existing database'),
+        'new_project': ('新项目初始化', '从零创建项目|新建项目时|新项目初始化|greenfield project|starting a new project'),
+    },
+    'side_effects': {
+        'file_overwrite': ('覆盖文件', '覆盖已有文件|覆盖现有文件|覆盖原文件|覆盖同名文件|overwrite existing file|overwrite the original file'),
+        'data_deletion': ('删除数据', '永久删除|删除现有数据|清空数据库|permanently delete|delete existing data'),
+        'external_publication': ('公开发布', '发布到公开|公开发布|公开可见|publish publicly|make publicly visible'),
+        'network_transfer': ('向外部服务传输', '上传到第三方|发送至外部服务|上传至外部服务|upload to a third-party|send to an external service'),
+        'billable_operation': ('产生费用', '产生费用|产生额外费用|产生额外成本|incur costs|incur charges|billable operation'),
+    },
+}
+ADDITIONAL_PATTERNS = {
+    (dimension, key): term_pattern(phrases)
+    for dimension, terms in ADDITIONAL_TERMS.items()
+    for key, (_label, phrases) in terms.items()
+}
 RULE_VERSION = 'canonical-value/v1'
 
 
@@ -304,7 +344,9 @@ def satisfies(fact_item, dimension, values, role):
 
 
 def same_task_query(facts, filters, same_task=True, role='any'):
-    """filters is dimension -> values. Across dimensions AND, within one dimension OR."""
+    """Every clause must match. Values within a clause are alternatives."""
+    clauses = filters.items() if isinstance(filters, dict) else filters
+    clauses = [(dimension, set(values)) for dimension, values in clauses]
     grouped = {}
     skill_wide = []
     for item in facts:
@@ -321,8 +363,8 @@ def same_task_query(facts, filters, same_task=True, role='any'):
         scopes = [facts]
     hits = []
     for bucket in scopes:
-        if all(any(satisfies(item, dimension, set(values), role) for item in bucket)
-               for dimension, values in filters.items()):
+        if all(any(satisfies(item, dimension, values, role) for item in bucket)
+               for dimension, values in clauses):
             hits.append(bucket)
     return hits
 
@@ -855,26 +897,16 @@ def load_current_annotations(out):
 
 def search_annotations(annotations, filters, same_task=True, role='any'):
     """filters: list of (dimension, values, state or None)."""
+    active = [(dimension, values) for dimension, values, _state in filters if values]
     hits = []
     for annotation in annotations:
-        facts = annotation.get('facts') or []
-        ok = True
-        for dimension, values, state in filters:
-            facet = (annotation.get('dimensions') or {}).get(dimension) or {}
-            if state and facet.get('state') != state:
-                ok = False
-                break
-            if values and not same_task_query(facts, {dimension: values}, same_task, role):
-                ok = False
-                break
-        if ok and filters:
-            # Cross-dimension AND must hold inside one scope when same_task is set.
-            active = [(dimension, values) for dimension, values, _state in filters if values]
-            if same_task and len(active) > 1:
-                if not same_task_query(facts, dict(active), True, role):
-                    ok = False
-        if ok:
-            hits.append(annotation['record_id'])
+        dimensions = annotation.get('dimensions') or {}
+        if any(state and (dimensions.get(dimension) or {}).get('state') != state
+               for dimension, _values, state in filters):
+            continue
+        if active and not same_task_query(annotation.get('facts') or [], active, same_task, role):
+            continue
+        hits.append(annotation['record_id'])
     return hits
 
 
@@ -894,9 +926,17 @@ def value_catalog():
         'output_kind': list(OUTPUT_KINDS),
         'kind': list(KIND_VALUES),
         'requirements': [value for dimension, value, _role, _phrases in CONDITION_RULES if dimension == 'requirements'],
-        'side_effects': [value for dimension, value, _role, _phrases in CONDITION_RULES if dimension == 'side_effects'],
-        'scenario': [],
+        'side_effects': ['secrets_handling', *ADDITIONAL_TERMS['side_effects']],
+        'scenario': list(ADDITIONAL_TERMS['scenario']),
     }
+
+
+def value_label(dimension, value_id):
+    task_tags = {'task_action': ACTION_TAGS, 'tools': TOOL_TAGS}
+    terms = task_tags.get(dimension, ADDITIONAL_TERMS.get(dimension, {}))
+    if value_id in terms:
+        return terms[value_id][0]
+    return VALUE_LABELS.get(dimension, {}).get(value_id, value_id)
 
 
 def value_aliases(dimension, value_id):
@@ -906,6 +946,8 @@ def value_aliases(dimension, value_id):
     if dimension == 'tools' and value_id in TOOL_TAGS:
         label, extra = TOOL_TAGS[value_id]
         return [label, *extra.split('|')]
+    if value_id in ADDITIONAL_TERMS.get(dimension, {}):
+        return ADDITIONAL_TERMS[dimension][value_id][1].split('|')
     for rule_dimension, rule_value, _role, phrases in CONDITION_RULES:
         if rule_dimension == dimension and rule_value == value_id:
             return list(phrases)
@@ -914,6 +956,9 @@ def value_aliases(dimension, value_id):
 
 def quote_mentions(dimension, value_id, quote):
     folded = (quote or '').casefold()
+    pattern = ADDITIONAL_PATTERNS.get((dimension, value_id))
+    if pattern is not None:
+        return bool(pattern.search(folded))
     return any(alias and alias.casefold() in folded for alias in value_aliases(dimension, value_id))
 
 
@@ -922,6 +967,8 @@ def resolve_unique(dimension, quote):
     folded = (quote or '').casefold()
     scored = []
     for value_id in value_catalog().get(dimension) or []:
+        if (dimension, value_id) in ADDITIONAL_PATTERNS and not quote_mentions(dimension, value_id, quote):
+            continue
         lengths = [len(alias) for alias in value_aliases(dimension, value_id) if alias and alias.casefold() in folded]
         if lengths:
             scored.append((value_id, max(lengths)))
@@ -986,7 +1033,7 @@ def program_evidence(skill, dimension, value_id, quote, task_position):
         return False
     if not scope_supports(skill, quote, task_position):
         return False
-    if dimension in ('task_action', 'tools', 'requirements', 'side_effects') and not quote_mentions(dimension, value_id, quote):
+    if dimension in ('task_action', 'tools', 'requirements', 'side_effects', 'scenario') and not quote_mentions(dimension, value_id, quote):
         return False
     if dimension == 'tools':
         detected = tool_role_from_text(quote, value_id)
@@ -1733,20 +1780,11 @@ def covered_cursor(skills, completed, after):
 
 
 def catalog_lines():
-    lines = []
     catalog = value_catalog()
-    for dimension in DIMENSIONS:
-        values = catalog[dimension]
-        if dimension == 'task_action':
-            shown = [key + '(' + ACTION_TAGS[key][0] + ')' for key in values]
-        elif dimension == 'tools':
-            shown = [key + '(' + TOOL_TAGS[key][0] + ')' for key in values]
-        elif values:
-            shown = list(values)
-        else:
-            shown = ['无封闭词表，没有把握就不要写 fact']
-        lines.append(dimension + ': ' + ', '.join(shown))
-    return '\n'.join(lines)
+    return '\n'.join(
+        dimension + ': ' + ', '.join(key + '(' + value_label(dimension, key) + ')' for key in catalog[dimension])
+        for dimension in DIMENSIONS
+    )
 
 
 def generation_prompt(skill):

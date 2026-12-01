@@ -58,6 +58,40 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
         self.assertTrue(same_task_query(facts, {'tools': ['python']}, True, 'any'))
         self.assertTrue(same_task_query(facts, {'tools': ['react']}, True))
 
+    def test_two_values_in_one_dimension_keep_both_task_constraints(self):
+        from enrichment import search_annotations
+
+        rows = [{'record_id': 'split', 'facts': [
+            {'dimension': 'tools', 'value_id': tool, 'accepted': True, 'review_decision': 'accept',
+             'scope': {'level': 'task', 'task_position': position}}
+            for tool, position in [('python', 1), ('docker', 2)]
+        ]}]
+        same = [dict(item, scope={'level': 'task', 'task_position': 1}) for item in rows[0]['facts']]
+        rows.append({'record_id': 'same', 'facts': same})
+        filters = [('tools', ['python'], None), ('tools', ['docker'], None)]
+        self.assertEqual(search_annotations(rows, filters), ['same'])
+        self.assertEqual(search_annotations(rows, filters, same_task=False), ['split', 'same'])
+
+    def test_new_scenarios_and_risks_require_a_scoped_evidence_phrase(self):
+        from enrichment import absorb_facts, program_evidence, resolve_unique, value_label
+
+        row = {**skill(), 'summary': '整理工作清单。', 'tasks': [
+            {'position': 1, 'goal': '在上线前核对发布清单。'},
+            {'position': 2, 'goal': '导出同名文件时会覆盖现有文件。'},
+        ]}
+        label = resolve_unique('scenario', '在上线前核对发布清单')
+        self.assertEqual(label, 'before_release')
+        self.assertEqual(value_label('scenario', label), '发布前')
+        self.assertIsNone(resolve_unique('scenario', 'before releases'))
+        self.assertFalse(program_evidence(row, 'scenario', label, '整理工作清单', None))
+        self.assertFalse(program_evidence(row, 'scenario', label, '在上线前核对发布清单', 2))
+        annotation = absorb_facts(map_record(row, row['tasks']), {'facts': [
+            {'dimension': 'scenario', 'value_id': label, 'quote': '在上线前核对发布清单', 'task_position': 1},
+            {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'quote': '覆盖现有文件', 'task_position': 2},
+        ]}, row)
+        self.assertTrue(all(item['program_evidence'] for item in annotation['facts']))
+        self.assertTrue(all(not item['accepted'] for item in annotation['facts']))
+
     def test_quality_review_execution_and_stale(self):
         self.assertEqual(derive_grade(None, [])['grade'], 'U')
         self.assertEqual(derive_grade({'independent': True, 'source_scope': 'summary', 'axes': {axis: 'unknown' for axis in AXES}}, [])['grade'], 'U')
@@ -1409,10 +1443,14 @@ print(json.dumps({'type': 'text', 'sessionID': 'ses-' + title[-6:], 'part': {'te
             database = Path(temp) / 'catalog.sqlite3'
             connection = sqlite3.connect(database)
             connection.executescript(SCHEMA)
-            for record_id in ('1' * 32, '2' * 32):
+            for record_id in ('1' * 32, '2' * 32, '3' * 32):
                 connection.execute('INSERT INTO skills VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', (
                     record_id, '标题', '摘要', 'code', 'catalogue', '后端与 API', 'unreviewed',
                     '2026-11-01T00:00:00+00:00', 'owner/example', '', 1, record_id, '摘要'))
+            from task_search import add_tasks
+            add_tasks(connection, '3' * 32, '标题', [
+                {'goal': '诊断 SQL 查询'}, {'goal': '使用 Python 脚本'},
+            ])
             connection.commit()
             store = Store(temp)
             store.apply([image, sql], 'role-contract')
@@ -1422,13 +1460,21 @@ print(json.dumps({'type': 'text', 'sessionID': 'ses-' + title[-6:], 'part': {'te
                 listed = serve.list_skills(connection, {'edim': ['output_kind'], 'evalue': ['image']})
                 required = serve.list_skills(connection, {'edim': ['output_kind'], 'evalue': ['image'], 'erole': ['required']})
                 legacy = serve.list_skills(connection, {'edim': ['tools'], 'evalue': ['sql'], 'erole': ['legacy']})
+                pairs = {'edim': ['tools'], 'evalue': ['sql'], 'edim2': ['tools'], 'evalue2': ['python'], 'erole': ['legacy']}
+                legacy_pair = serve.list_skills(connection, pairs)
+                legacy_pair_separate = serve.list_skills(connection, {**pairs, 'esame': ['0']})
+                meta = serve.enrichment_meta(connection, {})
                 plain = serve.list_skills(connection, {})
             finally:
                 os.environ.pop('ATLAS_ENRICHMENT_DIR', None)
             self.assertEqual(sorted(item['id'] for item in listed['items']), ['1' * 32, '2' * 32])
             self.assertEqual(required['items'], [])
-            self.assertEqual([item['id'] for item in legacy['items']], ['2' * 32])
-            self.assertEqual(plain['total'], 2)
+            self.assertEqual([item['id'] for item in legacy['items']], ['2' * 32, '3' * 32])
+            self.assertEqual(legacy['facets']['topics'][0]['count'], 2)
+            self.assertEqual(legacy_pair['total'], 0)
+            self.assertEqual([item['id'] for item in legacy_pair_separate['items']], ['3' * 32])
+            self.assertEqual(meta['values']['output_kind']['image'], {'label': '图片', 'any': 2, 'required': 0, 'legacy': 0})
+            self.assertEqual(plain['total'], 3)
 
     def test_identical_rejected_closed_phrase_collapses_without_new_acceptance(self):
         import sqlite3

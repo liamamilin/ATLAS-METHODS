@@ -11,6 +11,10 @@ const enrichmentStates = [
   ['known', '已确定'], ['partial', '部分'], ['unknown', '未知'],
   ['not_applicable', '不适用'], ['conflict', '冲突'],
 ];
+const enrichmentRoles = {
+  required: '必需', conditional: '有条件', optional: '可选', alternative: '替代项',
+  example: '示例', target_platform: '目标平台', mentioned: '提及', prohibited: '禁止',
+};
 const tagNames = new Map();
 const publicSnapshot = document.documentElement.dataset.catalog;
 let filters = {};
@@ -117,6 +121,11 @@ function initLayout() {
   setOptions(byId('edim'), enrichmentDimensions);
   setOptions(byId('edim2'), enrichmentDimensions);
   setOptions(byId('estate'), enrichmentStates);
+  const tags = meta.enrichment_tags;
+  if (tags) {
+    byId('tag-filters').hidden = false;
+    byId('tag-coverage').textContent = number.format(tags.tagged) + ' 个条目有已审标签';
+  }
   setOptions(byId('repo'), meta.repos.map((repo) => [repo, repo]));
   if (meta.task_search) byId('query').placeholder = '描述你要做的事，或搜索 Skill 名称…';
   for (const kind of ['action', 'tool']) {
@@ -132,13 +141,13 @@ function updateControls() {
   byId('repo').value = filters.repo;
   byId('sort').value = filters.sort;
   byId('grouped').checked = filters.grouped === '1';
-  byId('edim').value = filters.edim;
-  byId('estate').value = filters.estate;
-  byId('evalue').value = filters.evalue;
   byId('erole').value = filters.erole;
-  byId('edim2').value = filters.edim2;
-  byId('evalue2').value = filters.evalue2;
   byId('esame').checked = filters.esame !== '0';
+  updateTagValues('edim', 'evalue');
+  updateTagValues('edim2', 'evalue2');
+  byId('estate').value = filters.estate;
+  byId('estate').disabled = !filters.edim;
+  if (filters.edim || filters.edim2) byId('tag-filters').open = true;
   byId('clear').hidden = !fields.some((key) => !!filters[key]);
   for (const node of document.querySelectorAll('.nav-button')) {
     const inCategory = node.dataset.category === filters.category;
@@ -151,6 +160,27 @@ function updateControls() {
   }
   const category = categories.get(filters.category)?.label || '全部 Skill';
   byId('result-title').textContent = [category, filters.topic].filter(Boolean).join(' / ');
+}
+
+function enrichmentLabel(dimension, value) {
+  return meta.enrichment_tags?.values[dimension]?.[value]?.label || value;
+}
+
+function updateTagValues(dimensionField, valueField) {
+  const dimension = filters[dimensionField];
+  const selected = filters[valueField];
+  const role = filters.erole || 'any';
+  const values = meta.enrichment_tags?.values[dimension] || {};
+  const choices = Object.entries(values)
+    .filter(([id, item]) => item[role] > 0 || id === selected)
+    .sort(([, first], [, second]) => second[role] - first[role]);
+  const options = choices.map(([id, item]) => [id, item.label]);
+  if (selected && !values[selected]) options.push([selected, selected]);
+  byId(dimensionField).value = dimension;
+  const select = byId(valueField);
+  setOptions(select, options);
+  select.value = selected;
+  select.disabled = !options.length;
 }
 
 function updateFacetControls(facets) {
@@ -253,6 +283,8 @@ async function renderPage() {
   const results = byId('results');
   const query = new URLSearchParams();
   for (const key of [...fields, 'page']) if (filters[key]) query.set(key, filters[key]);
+  if (!filters.evalue && !filters.estate) query.delete('edim');
+  if (!filters.evalue2) query.delete('edim2');
   results.setAttribute('aria-busy', 'true');
   try {
     const page = await load('/api/skills?' + query.toString(), signal);
@@ -460,14 +492,20 @@ function renderDetail(data) {
   if (data.enrichment) {
     const box = element('section', null, 'detail-banner');
     const facet = data.enrichment.dimensions || {};
-    const summary = Object.entries(facet).map(([name, item]) => {
-      const values = (item.values || []).map((value) => (typeof value === 'string' ? value : value.id + (value.role ? '/' + value.role : ''))).join(', ');
-      const legacy = (item.legacy_values || []).map((value) => (value.id || value) + '/旧标签').join(', ');
-      return name + ':' + (item.state || 'unknown') + (values ? '(' + values + ')' : '') + (legacy ? ' [' + legacy + ']' : '');
-    }).join(' · ');
-    box.append(element('p', '分层 · ' + (data.enrichment.grade || 'U') + ' · 审核 ' + (data.enrichment.model_review || 'untracked')
+    const summary = enrichmentDimensions.flatMap(([dimension, label]) => {
+      const item = facet[dimension] || {};
+      const values = (item.values || []).map((value) => {
+        const name = enrichmentLabel(dimension, value.id || value);
+        return enrichmentRoles[value.role] ? name + '（' + enrichmentRoles[value.role] + '）' : name;
+      });
+      const legacy = (item.legacy_values || []).map((value) => enrichmentLabel(dimension, value.id || value) + '（旧标签）');
+      const labels = [...new Set([...values, ...legacy])];
+      return labels.length ? [element('p', label + ' · ' + labels.join('、'))] : [];
+    });
+    box.append(element('p', '分层标签 · ' + (data.enrichment.grade || 'U') + ' · '
+      + (data.enrichment.model_review === 'completed' ? '已完成模型审核' : '审核状态未确认')
       + (data.enrichment.recommend === false ? ' · 不作为推荐' : '')));
-    box.append(element('p', summary));
+    box.append(...summary);
     root.append(box);
   }
   const tabs = element('div', null, 'tabs');
@@ -534,14 +572,13 @@ async function start() {
       navigate({ q: byId('query').value.trim(), page: 1 });
     });
     byId('category-select').addEventListener('change', () => navigate({ category: byId('category-select').value, topic: '', page: 1 }));
-    for (const key of ['sort', 'repo', 'topic', 'action', 'tool', 'grouped', 'edim', 'estate', 'erole', 'edim2', 'esame']) {
+    for (const key of ['sort', 'repo', 'topic', 'action', 'tool', 'grouped', 'estate', 'erole', 'esame', 'evalue', 'evalue2']) {
       byId(key).addEventListener('change', () => navigate({
         [key]: (key === 'grouped' || key === 'esame') ? (byId(key).checked ? '1' : '0') : byId(key).value, page: 1,
       }));
     }
-    for (const key of ['evalue', 'evalue2']) {
-      byId(key).addEventListener('change', () => navigate({ [key]: byId(key).value.trim(), page: 1 }));
-    }
+    byId('edim').addEventListener('change', () => navigate({ edim: byId('edim').value, evalue: '', estate: '', page: 1 }));
+    byId('edim2').addEventListener('change', () => navigate({ edim2: byId('edim2').value, evalue2: '', page: 1 }));
     byId('clear').addEventListener('click', () => navigate(Object.fromEntries([...fields, 'page'].map((key) => [key, '']))));
     byId('close-detail').addEventListener('click', () => byId('detail').close());
     byId('detail').addEventListener('close', () => {

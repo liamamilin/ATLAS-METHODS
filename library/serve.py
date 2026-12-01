@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read the saved Atlas library over a loopback-only HTTP interface."""
 import argparse
+from collections import Counter
 from contextlib import closing
 import errno
 import hashlib
@@ -133,20 +134,21 @@ def list_skills(con, params):
     if topic:
         conditions.append('s.topic = ?')
         arguments.append(topic)
-    conditions.extend(scope)
-    arguments.extend(scope_args)
     enrichment_filter = None
-    matched = enrichment_ids(params)
+    matched = enrichment_ids(con, params)
     if matched == 'missing':
         enrichment_filter = 'index_missing'
-        conditions.append('0')
+        scope.append('0')
     elif isinstance(matched, set):
         enrichment_filter = 'applied'
         if not matched:
-            conditions.append('0')
+            scope.append('0')
         else:
-            conditions.append('s.id IN (' + ','.join('?' * len(matched)) + ')')
-            arguments.extend(sorted(matched))
+            scope.append('s.id IN (SELECT value FROM json_each(?))')
+            scope_args.append(json.dumps(sorted(matched)))
+    conditions.extend(scope)
+    arguments.extend(scope_args)
+    has_facets = has_facets or bool(enrichment_filter and available(con))
     where = 'WHERE ' + ' AND '.join(conditions) if conditions else ''
     sort = value(params, 'sort', 20)
     orders = {'new': 's.generated DESC', 'title': 's.search_title', 'sources': 's.source_count DESC, s.search_title'}
@@ -186,7 +188,7 @@ def list_skills(con, params):
     return result
 
 
-def meta(con):
+def meta(con, *, include_enrichment=True):
     data = {row['key']: json.loads(row['value']) for row in con.execute('SELECT * FROM meta')}
     data['task_search'] = bool(data.get('task_tags')) and available(con)
     data['categories'] = [
@@ -199,6 +201,8 @@ def meta(con):
            WHERE topic <> '' GROUP BY category, topic
            ORDER BY category, topic = ?, count DESC, topic""", (UNSORTED_TOPIC,)
     )]
+    if include_enrichment:
+        data['enrichment_tags'] = enrichment_meta(con, data.get('task_tags') or {})
     return data
 
 
@@ -209,7 +213,7 @@ def local_file(path, base, allowed):
     return result
 
 
-def enrichment_ids(params):
+def enrichment_ids(con, params):
     dimension = value(params, 'edim', 40)
     state = value(params, 'estate', 32)
     chosen = value(params, 'evalue', 80)
@@ -219,15 +223,6 @@ def enrichment_ids(params):
     role = value(params, 'erole', 16)
     if role not in ('required', 'legacy'):
         role = 'any'
-    if not any((dimension, state, chosen, dimension2, chosen2, same, role if role != 'any' else '')):
-        return None
-    try:
-        from enrichment import load_current_annotations, search_annotations
-    except ImportError:
-        return 'missing'
-    annotations = load_current_annotations(enrichment_dir())
-    if annotations is None:
-        return 'missing'
     filters = []
     if dimension:
         filters.append((dimension, [chosen] if chosen else [], state or None))
@@ -235,7 +230,83 @@ def enrichment_ids(params):
         filters.append((dimension2, [chosen2] if chosen2 else [], None))
     if not filters:
         return None
-    return set(search_annotations(annotations, filters, same != '0', role))
+    indexed = legacy_enrichment_ids(con, filters, same != '0') if role == 'legacy' else None
+    try:
+        from enrichment import load_current_annotations, search_annotations
+    except ImportError:
+        return 'missing' if indexed is None else indexed
+    try:
+        annotations = load_current_annotations(enrichment_dir())
+    except (OSError, ValueError):
+        annotations = None
+    if annotations is None:
+        return 'missing' if indexed is None else indexed
+    matched = set(search_annotations(annotations, filters, same != '0', role))
+    return matched | indexed if indexed is not None else matched
+
+
+def legacy_enrichment_ids(con, filters, same_task):
+    if not available(con) or any(state for _, _, state in filters):
+        return None
+    tags = {'task_action': ACTION_TAGS, 'tools': TOOL_TAGS}
+    active = [(dimension, values[0]) for dimension, values, _state in filters if values]
+    if not active or any(tag not in tags.get(dimension, {}) for dimension, tag in active):
+        return None
+    terms = [f'tags:tag{tag}' for _dimension, tag in active]
+    expressions = [' AND '.join(terms)] if same_task else terms
+    groups = [set(row[0] for row in con.execute(
+        """SELECT DISTINCT t.skill FROM task_terms
+           JOIN catalog_tasks t ON t.id = task_terms.rowid WHERE task_terms MATCH ?""",
+        (expression,),
+    )) for expression in expressions]
+    return set.intersection(*groups)
+
+
+def enrichment_meta(con, task_tags):
+    from enrichment import load_current_annotations, satisfies, value_catalog, value_label
+
+    try:
+        annotations = load_current_annotations(enrichment_dir())
+    except (OSError, ValueError):
+        annotations = None
+    active_ids = {row[0] for row in con.execute('SELECT id FROM skills')} if annotations else set()
+    counts = {role: Counter() for role in ('any', 'required', 'legacy')}
+    records = tagged = 0
+    for annotation in annotations or []:
+        if annotation['record_id'] not in active_ids:
+            continue
+        records += 1
+        matches = {role: set() for role in counts}
+        for fact in annotation.get('facts') or []:
+            dimension, value_id = fact.get('dimension'), fact.get('value_id')
+            if not value_id:
+                continue
+            for role in counts:
+                if satisfies(fact, dimension, {value_id}, role):
+                    matches[role].add((dimension, value_id))
+        tagged += bool(matches['any'])
+        for role, keys in matches.items():
+            counts[role].update(keys)
+    for dimension, kind in (('task_action', 'action'), ('tools', 'tool')):
+        for item in task_tags.get(kind, []):
+            key = dimension, item['id']
+            counts['legacy'][key] = max(counts['legacy'][key], item['count'])
+    options = value_catalog()
+    for count in counts.values():
+        for dimension, value_id in count:
+            if dimension in options and value_id not in options[dimension]:
+                options[dimension].append(value_id)
+    return {
+        'records': records, 'tagged': tagged,
+        'values': {
+            dimension: {
+                value_id: {'label': value_label(dimension, value_id),
+                           **{role: counts[role][(dimension, value_id)] for role in counts}}
+                for value_id in values
+            }
+            for dimension, values in options.items()
+        },
+    }
 
 
 def enrichment_dir():

@@ -49,7 +49,7 @@ def public_overviews(con):
 
 
 def snapshot(con):
-    existing = meta(con)
+    existing = meta(con, include_enrichment=False)
     public = {field: existing[field] for field in META_FIELDS}
     repo_ids = {name: i for i, name in enumerate(public['repos'])}
     groups = defaultdict(list)
