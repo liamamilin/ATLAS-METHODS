@@ -8,12 +8,54 @@ import re
 from tempfile import NamedTemporaryFile
 
 from enrichment import (
-    ADDITIONAL_PATTERNS, DIMENSIONS, Store, connect_readonly,
-    enforce_acceptance_invariant, satisfies, value_label,
+    ADDITIONAL_PATTERNS, DIMENSIONS, SPREADSHEET_PATTERN, Store, attach_normalized_inputs, connect_readonly,
+    enforce_acceptance_invariant, load_catalog, satisfies, task_source_text, value_label,
 )
+from taxonomy import term_pattern
 
 
-def write_pending(out, states, signal_ids, accepted_ids, snapshot, catalogue_as_of):
+INPUT_PATTERNS = {
+    'spreadsheet': SPREADSHEET_PATTERN,
+    'image': term_pattern('图像文件|图片文件|图像 URL|图片 URL|截图|png|jpeg|jpg|webp|image file|image url|screenshot'),
+    'repository': term_pattern('代码仓库|git 仓库|git repository|local repository|repository path|source repository'),
+    'audio': term_pattern('音频文件|录音文件|音频路径|音频流|音频片段|audio file|audio path|audio chunks|wav|mp3|flac|m4a'),
+}
+
+
+def inspect_task_input_signals(database):
+    """Find candidate values appearing in aligned inputs and absent from the earlier evidence for that task."""
+    skills, _ = load_catalog(database)
+    signal_ids = defaultdict(set)
+    counts = Counter()
+    errors = {}
+    for start in range(0, len(skills), 512):
+        batch = [skill for skill in skills[start:start + 512] if skill['tasks']]
+        errors.update(attach_normalized_inputs(database, batch))
+        for skill in batch:
+            if skill['id'] in errors:
+                continue
+            counts['records_aligned'] += 1
+            found_new_input_text = False
+            for task in skill['tasks']:
+                if not task['inputs']:
+                    continue
+                counts['tasks_with_inputs'] += 1
+                previous = (skill['summary'] + '\n' + task_source_text(task, with_inputs=False)).casefold()
+                if any(value.casefold() not in previous for value in task['inputs']):
+                    counts['tasks_with_new_input_text'] += 1
+                    found_new_input_text = True
+                inputs = '\n'.join(task['inputs']).casefold()
+                for value_id, pattern in INPUT_PATTERNS.items():
+                    if pattern.search(inputs) and not pattern.search(previous):
+                        signal_ids['input_kind', value_id].add(skill['id'])
+                        counts['signal_tasks_' + value_id] += 1
+            if found_new_input_text:
+                counts['records_with_new_input_text'] += 1
+    return signal_ids, counts, errors
+
+
+def write_pending(out, states, signal_ids, accepted_ids, snapshot, catalogue_as_of, input_errors=None):
+    input_errors = input_errors or {}
     missing = defaultdict(list)
     for (dimension, value_id), ids in sorted(signal_ids.items()):
         for record_id in ids - accepted_ids[dimension, value_id]:
@@ -25,10 +67,12 @@ def write_pending(out, states, signal_ids, accepted_ids, snapshot, catalogue_as_
         try:
             count = 0
             for record_id, state in sorted(states.items()):
-                if state == 'annotation_with_value' and record_id not in missing:
+                if state == 'annotation_with_value' and record_id not in missing and record_id not in input_errors:
                     continue
                 row = {'record_id': record_id, 'state': state, 'candidate_signals': missing.get(record_id, []),
                        'snapshot': snapshot, 'catalogue_as_of': catalogue_as_of}
+                if record_id in input_errors:
+                    row['input_evidence_error'] = input_errors[record_id]
                 stream.write(json.dumps(row, ensure_ascii=False) + '\n')
                 count += 1
             stream.close()
@@ -38,7 +82,7 @@ def write_pending(out, states, signal_ids, accepted_ids, snapshot, catalogue_as_
     return count
 
 
-def audit(database, enrichment, snapshot=None, pending_out=None):
+def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=False):
     folder = Path(enrichment)
     if snapshot is None:
         current = Store(folder).current()
@@ -121,8 +165,26 @@ def audit(database, enrichment, snapshot=None, pending_out=None):
         ],
         'source_signal_scope': 'Literal candidates in summaries and tasks. Counts do not estimate recall or quality.',
     }
+    input_errors = {}
+    if task_inputs:
+        input_signals, counts, input_errors = inspect_task_input_signals(database)
+        report['task_input_signals'] = {
+            'scope': 'Literal candidates in aligned SkillRecord task inputs outside the earlier supplied task evidence.',
+            'records_aligned': counts['records_aligned'], 'records_with_errors': len(input_errors),
+            'records_with_new_input_text': counts['records_with_new_input_text'],
+            'tasks_with_inputs': counts['tasks_with_inputs'], 'tasks_with_new_input_text': counts['tasks_with_new_input_text'],
+            'values': [
+                {'value_id': value_id, 'tasks': counts['signal_tasks_' + value_id],
+                 'records': len(input_signals['input_kind', value_id]),
+                 'records_without_accepted_value': len(input_signals['input_kind', value_id] - accepted_ids['input_kind', value_id])}
+                for value_id in INPUT_PATTERNS
+            ],
+        }
+        for key, record_ids in input_signals.items():
+            signal_ids[key].update(record_ids)
     if pending_out is not None:
-        report['pending_rows'] = write_pending(pending_out, record_states, signal_ids, accepted_ids, snapshot, meta.get('as_of'))
+        report['pending_rows'] = write_pending(pending_out, record_states, signal_ids, accepted_ids, snapshot, meta.get('as_of'),
+                                               input_errors)
     return report
 
 
@@ -133,8 +195,9 @@ def main():
     parser.add_argument('--snapshot', help='Check this historical enrichment snapshot against the specified catalogue')
     parser.add_argument('--out', type=Path, help='Save a local copy of the printed report')
     parser.add_argument('--pending-out', type=Path, help='Write pending representatives and unchecked signals as local JSONL')
+    parser.add_argument('--include-task-inputs', action='store_true', help='Also check aligned SkillRecord task inputs for candidate signals')
     args = parser.parse_args()
-    result = audit(args.database, args.enrichment, args.snapshot, args.pending_out)
+    result = audit(args.database, args.enrichment, args.snapshot, args.pending_out, task_inputs=args.include_task_inputs)
     output = json.dumps(result, ensure_ascii=False, indent=2) + '\n'
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

@@ -14,7 +14,8 @@ from taxonomy import CATEGORIES
 from enrichment import (
     ROLE_GUIDANCE, RULE_VERSION, TOOL_ROLES, TOOL_TAGS, axis_vocabulary_clause, catalog_lines,
     closed_phrase_candidates, dedupe_identical_facts, digest, fact, finalize, independent_review, map_record,
-    program_evidence, quote_mentions, refresh_closed_phrase_candidates, source_digest, supplied_text, tool_role_from_text,
+    program_evidence, prompt_supplied_text, quote_mentions, refresh_closed_phrase_candidates, source_digest,
+    supplied_text, task_source_text, tool_role_from_text,
     value_catalog,
 )
 
@@ -98,7 +99,7 @@ def rule_candidates(skill, source_hash):
 
 def _line_scope(skill, line):
     for task in skill.get('tasks') or []:
-        blob = '\n'.join(str(task.get(key) or '') for key in ('goal', 'applicability', 'outputs'))
+        blob = task_source_text(task)
         if line in blob:
             return {'level': 'task', 'task_position': task.get('position'), 'task_id': task.get('id')}
     return {'level': 'skill'}
@@ -158,7 +159,7 @@ def batch_generation_prompt(skills):
     for skill in skills:
         blocks.append(
             'RECORD\nid: ' + skill['id'] + '\nsource_hash: ' + source_digest(skill) + '\nTEXT\n'
-            + supplied_text(skill) + '\nEND\n'
+            + prompt_supplied_text(skill) + '\nEND\n'
         )
     example = {
         '_example_is_fake': True,
@@ -197,7 +198,7 @@ def batch_review_prompt(rows):
         } for item in annotation.get('facts') or [] if item.get('support') != 'legacy_unverified']
         blocks.append(
             'RECORD\nid: ' + skill['id'] + '\nsource_hash: ' + source_digest(skill) + '\nTEXT\n'
-            + supplied_text(skill) + '\nCANDIDATES_JSON:' + json.dumps(visible, ensure_ascii=False) + '\nEND\n'
+            + prompt_supplied_text(skill) + '\nCANDIDATES_JSON:' + json.dumps(visible, ensure_ascii=False) + '\nEND\n'
         )
     return (
         shared_context()
@@ -660,8 +661,8 @@ def _caps_or_reject(caps):
     return {'cli_requests': requests, 'actual_turns': turns, 'runtime_seconds': runtime, 'in_flight': inflight}
 
 
-def load_queue_ids(database, ids):
-    from enrichment import load_catalog
+def load_queue_ids(database, ids, *, task_inputs=False):
+    from enrichment import attach_normalized_inputs, load_catalog
     ids = list(ids)
     if not 1 <= len(ids) <= HARD_MAX_RECORDS or len(ids) != len(set(ids)):
         raise SystemExit('queue ids must be 1 to 96 unique records')
@@ -669,6 +670,10 @@ def load_queue_ids(database, ids):
     by_id = {skill['id']: skill for skill in skills}
     if len(by_id) != len(ids):
         raise SystemExit('queue ids are not all current representatives')
+    if task_inputs:
+        errors = attach_normalized_inputs(database, skills)
+        if errors:
+            raise SystemExit('cannot bind task inputs: ' + json.dumps(errors, ensure_ascii=False))
     return [by_id[record_id] for record_id in ids]
 
 
@@ -680,7 +685,7 @@ SELECTION_RULE = 'dev-quality-then-throughput/v1'
 
 
 def _packed_arm(arm_id, skills, batch_size, *, stage, population, scheduled, measurement):
-    packed = pack_records([{'id': skill['id'], 'text': supplied_text(skill)} for skill in skills], batch_size)
+    packed = pack_records([{'id': skill['id'], 'text': prompt_supplied_text(skill)} for skill in skills], batch_size)
     groups = packed['groups']
     return {
         'id': arm_id, 'batch_size': batch_size, 'ids': [skill['id'] for skill in skills],
@@ -827,6 +832,12 @@ def build_plan(skills, *, batch_sizes, control_ids, development_ids, holdout_ids
     }
     if label_pack:
         payload['label_pack'] = label_pack
+    if any(skill.get('input_evidence') for skill in skills):
+        if not all(skill.get('input_evidence') for skill in skills):
+            raise SystemExit('all records in a task-input plan must have fixed input evidence')
+        payload['task_inputs'] = True
+        for record, skill in zip(records, skills):
+            record['input_evidence'] = skill['input_evidence']
     payload['sha256'] = digest({key: value for key, value in payload.items() if key != 'sha256'})
     return payload
 
@@ -1114,7 +1125,7 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
                         rows.append(skill)
                 elif entry and entry.get('phase') == 'generated':
                     rows.append(skill)
-            packed = pack_records([{'id': skill['id'], 'text': supplied_text(skill)} for skill in rows], arm['batch_size'])
+            packed = pack_records([{'id': skill['id'], 'text': prompt_supplied_text(skill)} for skill in rows], arm['batch_size'])
             return packed['groups'], packed['unsent_over_budget']
 
         def mark_unsent(arm):

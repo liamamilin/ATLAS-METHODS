@@ -17,6 +17,7 @@ from task_search import ACTION_TAGS, TOOL_TAGS
 from taxonomy import CATEGORIES, LABELS, UNSORTED_TOPIC, term_pattern
 
 SCHEMA = 'atlas-skill-enrichment/v0.1'
+ROOT = Path(__file__).resolve().parents[1]
 DIMENSIONS = (
     'task_action', 'tools', 'input_kind', 'output_kind', 'scenario',
     'requirements', 'side_effects', 'kind',
@@ -301,7 +302,7 @@ def map_record(skill, tasks, gaps=None, source_hash='', runtime_topics=None):
             facts.append(fact(
                 record_id, scope, 'tools', tool, 'unknown', 'legacy_unverified', None,
                 'catalog_tasks.tags.tool', source_hash, 'deterministic_legacy_map'))
-        text = '\n'.join(str(task.get(key) or '') for key in ('goal', 'applicability', 'outputs'))
+        text = task_source_text(task)
         for tool_id in TOOL_TAGS:
             role = tool_role_from_text(text, tool_id)
             if not role:
@@ -315,7 +316,10 @@ def map_record(skill, tasks, gaps=None, source_hash='', runtime_topics=None):
                 'direct_explicit' if quote else 'bounded_inference', quote,
                 'catalog_tasks.text', source_hash, 'deterministic_role_phrase'))
     inputs = skill.get('inputs')
-    if inputs == []:
+    if skill.get('input_evidence'):
+        if not any(task.get('inputs') for task in tasks):
+            dimensions['input_kind']['reason'] = 'no_explicit_inputs'
+    elif inputs == []:
         dimensions['input_kind'] = {'state': 'unknown', 'reason': 'not_in_source', 'values': []}
     elif inputs is None:
         dimensions['input_kind'] = {'state': 'unknown', 'reason': 'not_in_supplied_scope', 'values': []}
@@ -333,6 +337,8 @@ def map_record(skill, tasks, gaps=None, source_hash='', runtime_topics=None):
         'legacy_unverified': any(item['support'] == 'legacy_unverified' for item in facts),
         'human_review_unchanged': True,
     }
+    if skill.get('input_evidence'):
+        annotation['input_evidence'] = skill['input_evidence']
     annotation['fingerprint'] = digest({
         'record_id': record_id, 'primary': primary, 'facts': [
             {key: item[key] for key in ('scope', 'dimension', 'value_id', 'role', 'support', 'quote')}
@@ -725,6 +731,58 @@ def load_catalog(database, limit=None, ids=None, after='', with_tasks=True):
         connection.close()
 
 
+def attach_normalized_inputs(database, skills):
+    """Add task.inputs from the indexed SkillRecord, with binding to fixed source and position."""
+    from contextlib import closing
+
+    if not skills:
+        return {}
+    ids = [skill['id'] for skill in skills]
+    marks = ','.join('?' * len(ids))
+    with closing(connect_readonly(database)) as connection:
+        sources = {row['id']: dict(row) for row in connection.execute(
+            'SELECT s.id, s.record_path, r.collection_id, r.repo, r.revision, r.path, r.blob, r.sha256 '
+            'FROM skills s JOIN sources r ON r.id = s.id AND r.skill = s.id '
+            f'WHERE s.id IN ({marks})', ids)}
+    errors = {}
+    normalized_root = (ROOT / 'data/normalized').resolve()
+    for skill in skills:
+        record_id = skill['id']
+        try:
+            row = sources[record_id]
+            path = (ROOT / row['record_path']).resolve()
+            if not path.is_relative_to(normalized_root) or path.name != f'{record_id}.json':
+                raise ValueError('inappropriate normalized path')
+            raw = path.read_bytes()
+            record = json.loads(raw)
+            source, content = record['source'], record['content']
+            expected = {'collection_id': row['collection_id'], 'repository': row['repo'],
+                        'commit_sha': row['revision'], 'skill_path': row['path'],
+                        'git_blob_sha': row['blob'], 'entry_sha256': row['sha256']}
+            if (record['schema_version'] != '0.1.1' or any(source.get(k) != v for k, v in expected.items())
+                    or (content.get('summary') or '') != skill['summary']):
+                raise ValueError('SkillRecord source or summary differs from catalogue')
+            aligned = []
+            tasks = content.get('tasks') or []
+            for task in skill['tasks']:
+                position = task['position']
+                if not 1 <= position <= len(tasks):
+                    raise ValueError('catalogue task has no matching position')
+                saved = tasks[position - 1]
+                if (saved['goal'] != task['goal'] or (saved.get('when') or '') != task['applicability']
+                        or (saved.get('outputs') or []) != json.loads(task['outputs'])):
+                    raise ValueError(f'indexed task {position} differs from the SkillRecord')
+                inputs = saved.get('inputs')
+                if not isinstance(inputs, list) or any(not isinstance(value, str) or not value for value in inputs):
+                    raise ValueError(f'malformed inputs at task {position}')
+                aligned.append({**task, 'inputs': inputs})
+            skill['tasks'] = aligned
+            skill['input_evidence'] = {'record_path': row['record_path'], 'record_sha256': hashlib.sha256(raw).hexdigest()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            errors[record_id] = f'{type(exc).__name__}: {exc}'
+    return errors
+
+
 def peak_rss_kib():
     value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     if sys.platform == 'darwin':
@@ -959,10 +1017,24 @@ def search_annotations(annotations, filters, same_task=True, role='any'):
     return hits
 
 
+def task_source_text(task, *, with_inputs=True):
+    parts = [str(task.get(key) or '') for key in ('goal', 'applicability', 'outputs')]
+    if with_inputs:
+        parts.extend(task.get('inputs') or [])
+    return '\n'.join(parts)
+
+
 def supplied_text(skill):
-    parts = [skill.get('summary') or '']
+    return '\n'.join([skill.get('summary') or '', *(task_source_text(task) for task in skill.get('tasks') or [])])
+
+
+def prompt_supplied_text(skill):
+    if not skill.get('input_evidence'):
+        return supplied_text(skill)
+    parts = ['SUMMARY', skill.get('summary') or '']
     for task in skill.get('tasks') or []:
-        parts.extend(str(task.get(key) or '') for key in ('goal', 'applicability', 'outputs'))
+        parts.extend((f"TASK {task['position']}", 'GOAL', task['goal'], 'APPLICABILITY', task['applicability'],
+                      'OUTPUTS', task['outputs'], 'INPUTS', *task['inputs']))
     return '\n'.join(parts)
 
 
@@ -1051,7 +1123,7 @@ def resolve_unique(dimension, quote):
 def quote_positions(skill, quote):
     found = []
     for task in skill.get('tasks') or []:
-        blob = '\n'.join(str(task.get(key) or '') for key in ('goal', 'applicability', 'outputs'))
+        blob = task_source_text(task)
         if quote and quote in blob:
             found.append(task.get('position'))
     return found
@@ -1166,6 +1238,14 @@ def program_evidence(skill, dimension, value_id, quote, task_position):
         return False
     if not scope_supports(skill, quote, task_position):
         return False
+    if skill.get('input_evidence') and task_position is not None and dimension in ('input_kind', 'output_kind'):
+        tasks = [task for task in skill.get('tasks') or [] if task['position'] == task_position]
+        if dimension == 'output_kind':
+            relevant = [task_source_text(task, with_inputs=False) for task in tasks]
+        else:
+            relevant = ['\n'.join((task['goal'], task['applicability'], *task['inputs'])) for task in tasks]
+        if not any(quote in source for source in relevant):
+            return False
     needs_alias = dimension in ('task_action', 'tools', 'requirements', 'side_effects', 'scenario') or value_id == 'spreadsheet'
     if needs_alias and not quote_mentions(dimension, value_id, quote):
         return False
@@ -1646,8 +1726,16 @@ def publish_runs(run_dirs, destination, database, *, apply=False, exclude=()):
         conflicts = []
         normalized = []
         excluded = set(exclude or ())
-        for run_dir in run_dirs:
-            for record_id, entry in load_run_entries(run_dir).items():
+        runs = [(run_dir, load_run_entries(run_dir)) for run_dir in run_dirs]
+        input_ids = {
+            record_id for _, entries in runs for record_id, entry in entries.items()
+            if record_id not in excluded and record_id in catalogue and entry.get('phase') == 'reviewed'
+            and isinstance(entry.get('annotation'), dict) and entry['annotation'].get('input_evidence')
+        }
+        enriched = {record_id: copy.deepcopy(catalogue[record_id]) for record_id in input_ids}
+        input_errors = attach_normalized_inputs(database, list(enriched.values()))
+        for run_dir, entries in runs:
+            for record_id, entry in entries.items():
                 if record_id in excluded:
                     skipped.append({'id': record_id, 'reason': 'excluded', 'run': str(run_dir)})
                     continue
@@ -1697,6 +1785,14 @@ def publish_runs(run_dirs, destination, database, *, apply=False, exclude=()):
                     conflicts.append({'id': record_id, 'reason': 'missing_hash'})
                     continue
                 current_skill = catalogue.get(record_id)
+                if item.get('input_evidence'):
+                    if record_id in input_errors:
+                        conflicts.append({'id': record_id, 'reason': 'input_evidence_unavailable'})
+                        continue
+                    current_skill = enriched.get(record_id)
+                    if current_skill and current_skill.get('input_evidence') != item['input_evidence']:
+                        conflicts.append({'id': record_id, 'reason': 'input_evidence_changed'})
+                        continue
                 if current_skill is None or source_digest(current_skill) != item.get('source_hash'):
                     conflicts.append({'id': record_id, 'reason': 'source_hash'})
                     continue
@@ -1853,7 +1949,7 @@ def load_manifest(path):
     return payload, hashlib.sha256(raw).hexdigest()
 
 
-def canonical_task_row(task):
+def canonical_task_row(task, *, include_inputs=False):
     """Match the manifest CLI. outputs stays database text. tags is decoded JSON. skill is absent."""
     if isinstance(task.get('outputs'), (list, dict)):
         raise SystemExit('task outputs must stay the raw database JSON text')
@@ -1861,6 +1957,8 @@ def canonical_task_row(task):
     for key in ('id', 'position', 'goal', 'applicability', 'outputs'):
         if key in task:
             row[key] = task.get(key)
+    if include_inputs:
+        row['inputs'] = task['inputs']
     if 'tags' in task:
         tags = task.get('tags')
         if isinstance(tags, str):
@@ -1872,8 +1970,13 @@ def canonical_task_row(task):
 
 
 def source_digest(skill):
-    tasks = [canonical_task_row(task) for task in skill.get('tasks') or []]
-    return digest({'summary': skill.get('summary'), 'tasks': tasks})
+    inputs = skill.get('input_evidence')
+    track = {'summary': skill.get('summary'), 'tasks': [
+        canonical_task_row(task, include_inputs=bool(inputs)) for task in skill.get('tasks') or []
+    ]}
+    if inputs:
+        track['input_evidence'] = inputs
+    return digest(track)
 
 
 def cursor_select(skills, completed, after, limit):
@@ -1953,7 +2056,7 @@ def generation_prompt(skill):
         + '\n假例子，不是用户材料：\n'
         + json.dumps(example, ensure_ascii=False)
         + '\n目录摘要和任务：\n'
-        + supplied_text(skill)
+        + prompt_supplied_text(skill)
     )
 
 
@@ -1976,9 +2079,9 @@ def review_prompt(skill, annotation, *, numbered=False):
             'source_scope': 'summary_and_tasks',
             'source': {
                 'summary': skill.get('summary') or '',
-                'tasks': [{key: task.get(key) for key in ('position', 'goal', 'applicability', 'outputs')}
+                'tasks': [{key: task[key] for key in ('position', 'goal', 'applicability', 'outputs', 'inputs') if key in task}
                           for task in skill.get('tasks') or []],
-            } if numbered else supplied_text(skill),
+            } if numbered else prompt_supplied_text(skill),
             'candidates': visible,
         }, ensure_ascii=False)
     )
@@ -2279,6 +2382,8 @@ def run(argv=None):
     parser.add_argument('--plan', type=Path, help='Sealed queue plan JSON')
     parser.add_argument('--ledger', type=Path, help='Persistent queue ledger. A new --out does not reset it')
     parser.add_argument('--ids-file', type=Path, help='Queue ids, comma or newline separated, 1 to 96')
+    parser.add_argument('--include-task-inputs', action='store_true',
+                        help='Queue plan: pin and supply inputs from the corresponding normalized SkillRecords')
     parser.add_argument('--batch-sizes', default='8', help='Comma-separated pack targets. Benchmark forces 8,16,32')
     parser.add_argument('--control-ids', default='', help='Same-source single-record control ids. Benchmark needs 16')
     parser.add_argument('--development-ids', default='', help='Development half. Benchmark needs 48 ids that partition the plan')
@@ -2433,7 +2538,7 @@ def run(argv=None):
                 args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
                 print(json.dumps(report, ensure_ascii=False, indent=2))
                 return 2
-            skills = load_queue_ids(args.database, choice['selected'])
+            skills = load_queue_ids(args.database, choice['selected'], task_inputs=args.include_task_inputs)
             caps = {
                 'cli_requests': args.max_requests if args.max_requests is not None else 80,
                 'actual_turns': args.max_turns if args.max_turns is not None else 100,
@@ -2464,6 +2569,8 @@ def run(argv=None):
             return 0
         if args.action == 'plan':
             if args.benchmark or args.dev_manifest or args.heldout_manifest or args.control_manifest:
+                if args.include_task_inputs:
+                    raise SystemExit('task-input evidence uses queue plans with explicit ids or label packs')
                 if not (args.dev_manifest and args.heldout_manifest and args.control_manifest and args.database):
                     raise SystemExit('benchmark plan needs --database and the dev, heldout, and control manifests')
                 dev_manifest, _dev_hash = load_manifest(args.dev_manifest)
@@ -2509,7 +2616,7 @@ def run(argv=None):
                 raise SystemExit('queue plan needs --database')
             if not 1 <= len(raw_ids) <= HARD_MAX_RECORDS:
                 raise SystemExit('queue plan takes 1 to 96 ids')
-            skills = load_queue_ids(args.database, raw_ids)
+            skills = load_queue_ids(args.database, raw_ids, task_inputs=args.include_task_inputs)
             caps = {
                 'cli_requests': args.max_requests if args.max_requests is not None else 80,
                 'actual_turns': args.max_turns if args.max_turns is not None else 100,
@@ -2542,7 +2649,7 @@ def run(argv=None):
         if args.action == 'validate':
             if not args.database:
                 raise SystemExit('queue validate needs --database')
-            skills = load_queue_ids(args.database, plan['ids'])
+            skills = load_queue_ids(args.database, plan['ids'], task_inputs=plan.get('task_inputs', False))
             report = validate_plan(plan, skills, ledger)
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -2551,7 +2658,7 @@ def run(argv=None):
         if args.action == 'select':
             if not args.database:
                 raise SystemExit('queue select needs --database')
-            skills = load_queue_ids(args.database, plan['ids'])
+            skills = load_queue_ids(args.database, plan['ids'], task_inputs=plan.get('task_inputs', False))
             decision = select_benchmark(plan, ledger, skills)
             print(json.dumps({'calls_model': False, 'production_publish': False, 'selection': decision}, ensure_ascii=False, indent=2))
             return 0 if decision.get('ready') else 2
@@ -2582,7 +2689,7 @@ def run(argv=None):
             raise SystemExit('queue execute cannot change the sealed request cap')
         if not args.database:
             raise SystemExit('queue execute needs --database')
-        skills = load_queue_ids(args.database, plan['ids'])
+        skills = load_queue_ids(args.database, plan['ids'], task_inputs=plan.get('task_inputs', False))
         from classify_unfiled import OpenCodeFreeClient
         report = execute_queue(
             OpenCodeFreeClient(args.opencode), plan, skills, ledger, args.out,

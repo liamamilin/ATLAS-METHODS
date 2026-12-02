@@ -5,14 +5,18 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
+from unittest.mock import patch
 
 from build import SCHEMA
-from enrichment import dedupe_identical_facts, search_annotations, source_digest
-from enrichment_queue import (
-    benchmark_schedule, choose_dev_arm, estimate_tokens, fit_budget, pack_records,
-    parse_model_json, rule_candidates,
+from enrichment import (
+    dedupe_identical_facts, map_record, program_evidence, publish_runs, search_annotations, source_digest, supplied_text,
 )
+from enrichment_queue import (
+    Ledger, batch_generation_prompt, batch_review_prompt, benchmark_schedule, build_plan, choose_dev_arm,
+    estimate_tokens, fit_budget, load_queue_ids, pack_records, parse_model_json, rule_candidates, validate_plan,
+)
+from tag_audit import inspect_task_input_signals
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -135,6 +139,81 @@ def insert_skill(connection, record_id, summary, goal):
 
 
 class QueueTests(unittest.TestCase):
+    def test_task_input_evidence_is_scoped_and_bound_to_the_sealed_source(self):
+        record_id = 'a' * 32
+        source = {'collection_id': 'collection-1', 'repository': 'owner/example', 'commit_sha': 'revision',
+                  'skill_path': 'SKILL.md', 'git_blob_sha': 'blob', 'entry_sha256': 'sha256'}
+        goal = '核对行项目'
+        input_text = '销售电子表格'
+        output_text = '库存电子表格'
+        with TemporaryDirectory() as directory, patch('enrichment.ROOT', Path(directory)):
+            root = Path(directory)
+            database = root / 'catalog.sqlite3'
+            record_path = Path(f'data/normalized/sample/records/{record_id}.json')
+            normalized = root / record_path
+            normalized.parent.mkdir(parents=True)
+            record = {'schema_version': '0.1.1', 'source': source,
+                      'content': {'summary': '行项目核对', 'tasks': [
+                          {'goal': goal, 'when': '', 'inputs': [input_text, '图片文件'], 'outputs': [output_text]},
+                          {'goal': '记录异常', 'when': '', 'inputs': [], 'outputs': []},
+                      ]}}
+            normalized.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
+            with sqlite3.connect(database) as connection:
+                connection.executescript(SCHEMA)
+                insert_skill(connection, record_id, '行项目核对', goal)
+                connection.execute('UPDATE skills SET record_path = ?', (str(record_path),))
+                connection.execute('INSERT INTO sources VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', (
+                    record_id, record_id, source['collection_id'], source['repository'], source['skill_path'],
+                    source['commit_sha'], source['git_blob_sha'], source['entry_sha256'], '', None,
+                    str(record_path), 'representative'))
+                connection.execute('UPDATE catalog_tasks SET outputs = ?', (json.dumps([output_text], ensure_ascii=False),))
+                connection.execute('INSERT INTO catalog_tasks(skill, position, goal, applicability, outputs, tags) '
+                                   'VALUES (?,?,?,?,?,?)', (record_id, 2, '记录异常', '', '[]', '{}'))
+
+            legacy, = load_queue_ids(database, [record_id])
+            enriched, = load_queue_ids(database, [record_id], task_inputs=True)
+            self.assertNotIn(input_text, supplied_text(legacy))
+            self.assertNotEqual(source_digest(legacy), source_digest(enriched))
+            for prompt in (batch_generation_prompt([enriched]), batch_review_prompt([(enriched, {'facts': []})])):
+                self.assertIn(f'INPUTS\n{input_text}\n图片文件\nTASK 2', prompt)
+            self.assertTrue(program_evidence(enriched, 'input_kind', 'spreadsheet', input_text, 1))
+            self.assertFalse(program_evidence(enriched, 'input_kind', 'spreadsheet', input_text, 2))
+            self.assertFalse(program_evidence(enriched, 'output_kind', 'spreadsheet', input_text, 1))
+            self.assertTrue(program_evidence(enriched, 'output_kind', 'spreadsheet', output_text, 1))
+            self.assertFalse(program_evidence(enriched, 'input_kind', 'spreadsheet', output_text, 1))
+            signals, counts, errors = inspect_task_input_signals(database)
+            self.assertEqual(signals, {('input_kind', 'image'): {record_id}})
+            self.assertEqual(counts['records_with_new_input_text'], 1)
+            self.assertFalse(errors)
+            plan = build_plan([enriched], batch_sizes=(1,), control_ids=[], development_ids=[], holdout_ids=[],
+                              caps={'cli_requests': 2, 'actual_turns': 4, 'runtime_seconds': 60, 'in_flight': 1},
+                              fee_policy='strict', benchmark=False)
+            ledger = Ledger(root / 'ledger')
+            self.assertEqual(plan['records'][0]['input_evidence']['record_path'], str(record_path))
+            self.assertTrue(validate_plan(plan, [enriched], ledger)['valid'])
+            staged = root / 'staging'
+            staged.mkdir()
+            annotation = map_record(enriched, enriched['tasks'], source_hash=source_digest(enriched))
+            annotation['quality']['model_review'] = 'completed'
+            (staged / 'batch-state.json').write_text(json.dumps({'completed': {
+                record_id: {'phase': 'reviewed', 'annotation': annotation},
+            }}), encoding='utf-8')
+            with patch('enrichment.global_writer_lock', side_effect=TemporaryFile):
+                preview = publish_runs([staged], root / 'published', database)
+            self.assertEqual(preview['incoming'], 1)
+            self.assertFalse(preview['conflicts'])
+            record['content']['tasks'][0]['inputs'] = ['更新后的输入']
+            normalized.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
+            changed = load_queue_ids(database, [record_id], task_inputs=True)
+            self.assertEqual(validate_plan(plan, changed, ledger)['source_hash_mismatches'], [record_id])
+            with patch('enrichment.global_writer_lock', side_effect=TemporaryFile):
+                preview = publish_runs([staged], root / 'published', database)
+            self.assertEqual(preview['conflicts'], [{'id': record_id, 'reason': 'input_evidence_changed'}])
+            record['source']['commit_sha'] = 'other revision'
+            normalized.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
+            with self.assertRaisesRegex(SystemExit, 'source or summary differs'):
+                load_queue_ids(database, [record_id], task_inputs=True)
+
     def test_schedule_estimate_and_identical_rules_are_bounded(self):
         schedule = benchmark_schedule(96, (8, 16, 32), 16)
         self.assertEqual([item['ideal_requests'] for item in schedule['arms']], [24, 12, 6])
