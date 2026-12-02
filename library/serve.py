@@ -431,9 +431,15 @@ def get_skill(con, skill_id, requested_source):
                     rows = index.execute('SELECT skill, task_position, dimension, value_id, field, quote, role '
                                          'FROM evidence WHERE skill = ? ORDER BY task_position, dimension, value_id',
                                          (skill['id'],))
+                    provenance = {}
+                    if index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='completion_evidence'").fetchone():
+                        provenance = {(entry['task_position'], entry['dimension'], entry['value_id']):
+                                      {'model': entry['model'], 'raw_line': entry['raw_line']}
+                                      for entry in index.execute('SELECT * FROM completion_evidence WHERE skill=?', (skill['id'],))}
                     payload['tag_evidence'] = [
                         {**dict(row), 'task_position': row['task_position'] or None,
-                         'scope': 'task' if row['task_position'] else 'skill'}
+                         'scope': 'task' if row['task_position'] else 'skill',
+                         **provenance.get((row['task_position'], row['dimension'], row['value_id']), {})}
                         for row in unrejected_evidence(rows, rejected)
                     ]
     return payload

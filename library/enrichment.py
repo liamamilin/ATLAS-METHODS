@@ -792,6 +792,7 @@ def attach_normalized_inputs(database, skills, *, include_material_kind=False):
                 skill['has_reference_rules'] = bool(content.get('rules')) and not aligned
                 # Match the detail view's name even when the catalogue provided a fallback title.
                 skill['record_title'] = content.get('title') or content.get('name') or ''
+                skill['record_source_path'] = row['path']
             skill['input_evidence'] = {'record_path': row['record_path'], 'record_sha256': hashlib.sha256(raw).hexdigest()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             errors[record_id] = f'{type(exc).__name__}: {exc}'

@@ -1,5 +1,6 @@
 """Multilingual task actions with phrases that identify the work being done."""
 import re
+from pathlib import PurePosixPath
 
 
 TASK_ACTIONS = {
@@ -10,12 +11,13 @@ TASK_ACTIONS = {
         r'\b(?:applicable law|legal basis|legal requirements?|legal consequences?|liability|jurisdiction|statutory requirements?)\b'
         r'|\b(?:rechtliche würdigung|rechtliche einordnung|anspruchsgrundlage prüfen|tatbestandsmerkmale prüfen|anwendbares recht ermitteln)\b'),
     'draft_legal': ('起草法律文件',
-        r'(?:起草|拟定|撰写|生成|准备|制作|形成|(?<!所需)(?<!预期)输出)[^。；，]{0,30}(?:诉状|起诉书|答辩状|抗辩书|代理词|裁定书|判决书|法律意见|法律备忘录|法律文件|法律文书|法律函|合同(?!终止|解除|届满|到期|风险|管理)|协议书|申诉书|上诉状|申报文书|答复函|披露函|正式申诉)'
-        r'|\b(?:draft|prepare|write|generate|compose)\b[^.;]{0,38}\b(?:pleading|brief|legal memorandum|legal memo|notice of appeal|patent specification|legal opinion|petition|complaint|settlement agreement)\b'
+        r'(?:起草|拟定|撰写|生成|准备|制作|形成|(?<!所需)(?<!预期)输出)[^。；，]{0,30}(?:诉状|起诉书|答辩状|抗辩书|代理词|裁定书|判决书|法律意见|法律备忘录|法律文件|法律文书|法律函|合同(?!终止|解除|届满|到期|风险|管理)|协议书|申诉书|上诉状|申报文书|答复函|披露函|授权书|同意书|异议书|送达文书|和解条款|正式申诉)'
+        r'|\b(?:draft|prepare|write|generate|compose)\b[^.;]{0,42}\b(?:pleading|brief|legal memorandum|legal memo|notice of appeal|patent specification|legal opinion|petition|complaint|settlement agreement|release authorization|disclosure letter|formal notice)\b'
         r'|\b(?:klageschrift|klageerwiderung|schriftsatz|rechtsgutachten|kündigungsschreiben|widerspruchsschreiben)\b[^.;]{0,32}\b(?:entwerfen|erstellen|formulieren|vorbereiten|verfassen)\b'
-        r'|\b(?:erstellt|entwirft|formuliert)\b[^.;]{0,60}\b(?:schriftsatz|klageschrift|klageerwiderung|rechtsgutachten)\b'),
+        r'|\b(?:erstellt|entwirft|formuliert)\b[^.;]{0,60}\b(?:schriftsatz|klageschrift|klageerwiderung|rechtsgutachten)\b'
+        r'|\b(?:redactar|elaborar|preparar|redigir|minutar)\b[^.;]{0,40}\b(?:escrito judicial|contrato|dictamen|petici[oó]n|demanda|peti[cç][aã]o|parecer jur[ií]dico|pe[cç]a processual)\b'),
     'document_findings': ('形成审查结论',
-        r'(?:形成|出具|产出|完成|输出|记录|汇总)[^。；，]{0,22}(?:审查结论|评审结论|判断结论|审查成果|审查结果|审查矩阵|审查意见|评审意见|审查清单)'
+        r'(?:形成|出具|产出|完成|输出|记录|汇总)[^。；，]{0,24}(?:审查结论|评审结论|判断结论|审查成果|审查结果|审查矩阵|审查意见|评审意见|审查清单|核查结论|核查成果|核查结果|核查意见|核查产物)'
         r'|\b(?:draw|document|prepare|summari[sz]e|deliver)\b[^.;]{0,30}\b(?:review findings|review conclusions?|assessment findings)\b'
         r'|\b(?:prüfprodukt|prüfergebnis|prüfungsergebnis|prüfmatrix|entscheidungsvorlage|prüf- oder entscheidungsmatrix)\b[^.;]{0,85}\b(?:erstellen|dokumentieren|ableiten|ausgeben|formulieren|aufbereiten|liefern)\b'),
     'review_agreement': ('审查协议与条款',
@@ -23,7 +25,7 @@ TASK_ACTIONS = {
         r'|\b(?:review|analy[sz]e|assess|evaluate)\b[^.;]{0,30}\b(?:agreement|contract|contractual clauses?|terms of service)\b'
         r'|\b(?:vertrag|klauseln|vertragsklauseln|agb)\b[^.;]{0,30}\b(?:prüfen|analysieren|bewerten)\b'),
     'legal_research': ('查找法规与判例',
-        r'(?:查询|查找|检索|定位|收集|核对|引用)[^。；，]{0,22}(?:判例|法条|法规条文|官方法规|司法解释|裁判文书|立法资料)'
+        r'(?:查询|查找|检索|定位|收集|核对|引用)[^。；，]{0,22}(?:判例|法条|法规条文|官方法规|司法解释|裁判文书|立法资料|法律规范|权威法源|官方条文)'
         r'|\b(?:research|find|retrieve|locate|search for|verify)\b[^.;]{0,26}\b(?:case law|legal sources|statutes?|precedents?|court decisions?)\b'
         r'|\b(?:rechtsprechung|normen|rechtsquellen)\b[^.;]{0,36}\b(?:recherchieren|ermitteln|finden|überprüfen)\b'),
     'case_strategy': ('制定争议处理策略',
@@ -39,7 +41,7 @@ TASK_ACTIONS = {
         r'|\b(?:check|calculate|track|determine|identify|verify)\b[^.;]{0,27}\b(?:deadline|deadlines|limitation period|filing date|due dates?)\b'
         r'|\b(?:fristen?|verjährungsfrist|klagefrist|einspruchsfrist)\b[^.;]{0,25}\b(?:prüfen|berechnen|ermitteln|überwachen)\b'),
     'evidence_review': ('核对证据与事实',
-        r'(?:收集|梳理|核对|比对|审查|整理|校验|归集|评估|审阅|验证|抽取)(?!输出|结果)(?:(?!(?:纳入|包含|包括|列出|输出))[^。；，：:]){0,22}(?:争议事实|案件事实|事实材料|证据链|证据材料|支撑证据|证据清单|证据矩阵|证明材料|举证责任|可采性)'
+        r'(?:收集|梳理|核对|比对|审查|整理|校验|归集|评估|审阅|验证|抽取)(?!输出|结果)(?:(?!(?:纳入|包含|包括|列出|输出))[^。；，：:]){0,22}(?:争议事实|案件事实|事实材料|初始事实|关键事实材料|证据链|证据材料|支撑证据|证据清单|证据矩阵|证明材料|举证责任|可采性)'
         r'|\b(?:collect|review|verify|assess|organize)\b[^.;]{0,35}\b(?:evidence|evidentiary record|case facts|supporting documents?)\b'
         r'|\b(?:sachverhalt|beweismittel|beweislast)\b[^.;]{0,36}\b(?:prüfen|aufbereiten|bewerten|sammeln|strukturieren)\b'),
     'financial_calculation': ('计算财税金额',
@@ -128,7 +130,8 @@ TASK_ACTIONS = {
     'organize_case': ('梳理案件与程序',
         r'(?:梳理|整理|组织|还原|拆解|明确)[^。；，]{0,23}(?:案情|案件脉络|案件材料|案卷|审理阶段|诉讼程序|申诉程序|争议焦点)'
         r'|\b(?:organize|structure|map|reconstruct)\b[^.;]{0,35}\b(?:case file|legal proceedings?|procedural history|case timeline)\b'
-        r'|\b(?:akte|verfahren|chronologie|sachverhalt)\b[^.;]{0,60}\b(?:ordnen|strukturieren|aufarbeiten|chronologisieren)\b'),
+        r'|\b(?:akte|verfahren|chronologie|sachverhalt)\b[^.;]{0,60}\b(?:ordnen|strukturieren|aufarbeiten|chronologisieren)\b'
+        r'|\b(?:fall|tatdynamik|akteninhalt)\b[^.;]{0,32}\b(?:aktenbasiert ordnen|rekonstruieren|strukturieren|aufarbeiten)\b'),
     'operate_commands': ('执行脚本或命令',
         r'^(?:(?:安装后)?(?:运行|执行|调用))[^。；，]{0,22}(?:脚本|命令|命令行|cli\b)|\b(?:run|execute|invoke)\b[^.;]{0,24}\b(?:scripts?|commands?|cli)\b'),
     'configure_settings': ('安装与配置',
@@ -148,6 +151,109 @@ TASK_ACTIONS = {
     'build_project': ('编译与构建项目',
         r'(?:编译|打包|构建)[^。；，]{0,18}(?:项目|产物|制品|安装包|二进制|分发包)'
         r'|\b(?:compile|package|build)\b[^.;]{0,30}\b(?:source files?|binaries|build artifacts?|distribution package|project)\b'),
+    'legal_triage': ('定位法律事项与办理路径',
+        r'(?:厘清|定位|识别|确定|澄清|判断)[^。；，]{0,24}(?:法律路径|主管机关|责任主体|请求权基础|主管法院|司法管辖|准据法)'
+        r'|\b(?:zuständige(?:n|r)? (?:stelle|behörde|gericht)|passende(?:n|r)? spezialpfad|rechtsweg|anspruchsgrundlage)\b[^.;]{0,55}\b(?:bestimmen|ermitteln|klären|prüfen|zuordnen)\b'
+        r'|\b(?:determinar|identificar|definir)\b[^.;]{0,36}\b(?:jurisdicci[oó]n|competencia judicial|v[íi]a procesal|foro competente|ju[ií]zo competente)\b'),
+    'court_decision_analysis': ('分析裁判与案件适用',
+        r'(?:分析|研读|解读|研究|总结|提取)[^。；，]{0,25}(?:判决|裁判|判例)(?!文书模板)'
+        r'|\b(?:anali[sz]ar|resumir|interpretar|examinar)\b[^.;]{0,33}\b(?:senten[cç]a|sentencia|fallo|julgado|ac[oó]rd[aã]o|decisi[oó]n judicial)\b'
+        r'|\b(?:urteil|beschluss|entscheidung)\b[^.;]{0,40}\b(?:analysieren|auswerten|einordnen)\b'),
+    'prepare_legal_materials': ('准备案件材料与文书依据',
+        r'(?:准备|梳理|整理|阅读|核对|审查|收集|补齐)[^。；，]{0,22}(?:缺失(?:的)?文件|缺失材料|委托材料|举证材料|诉讼材料|证明文件|现有材料)'
+        r'|\b(?:fehlende dokumente|fehlende unterlagen|aktenbasis|dokumentenlücken|unterlagen und lücken)\b[^.;]{0,40}\b(?:erfassen|prüfen|schließen|auflisten|dokumentieren|ergänzen)\b'
+        r'|\b(?:reunir|revisar|organizar|recopilar|conferir)\b[^.;]{0,32}\b(?:documentos probatorios|documentos del caso|pruebas|provas|documenta[cç][aã]o processual)\b'),
+    'structure_review': ('按要件组织审查',
+        r'(?:逐项|逐一|结构化|按要件|分层|形成)[^。；，]{0,30}(?:审查矩阵|构成要件|要件清单|核查问题|审查产物|检查产物|审查产品|逐案矩阵)'
+        r'|\b(?:prüfprodukt|prüfmatrix|anspruchsmatrix|prüf- oder entscheidungsmatrix)\b[^.;]{0,45}\b(?:erstellen|aufbauen|strukturieren|entwickeln)\b'
+        r'|\b(?:elaborar|preparar|construir|estruturar)\b[^.;]{0,30}\b(?:matriz de (?:an[aá]lisis|an[aá]lise|riscos?|riesgos?)|lista de verifica[cç][aã]o)\b'),
+    'research_legal_matter': ('规划法律调研',
+        r'(?:规划|制定|组织|设计)[^。；，]{0,20}(?:法律调研|法律检索|法律研究|法规检索)'
+        r'|\b(?:elaborar|preparar|desarrollar)\b[^.;]{0,32}\b(?:hoja de ruta|plan de trabajo)\b[^.;]{0,35}\b(?:investigar|investigaci[oó]n)\b'
+        r'|\b(?:planificar|planejar|organizar)\b[^.;]{0,32}\b(?:investigaci[oó]n jur[ií]dica|pesquisa jur[ií]dica)\b'),
+    'tax_rules_lookup': ('查阅税制与税务规则',
+        r'(?:查阅|查找|查询|检索|回查|对照|参考)[^。；，]{0,24}(?:税制|税率|税务要点|税收协定|计税规则|税务规则|预提税)'
+        r'|\b(?:look up|identify|consult|compare|find)\b[^.;]{0,40}\b(?:tax rates?|tax regime|tax rules|tax provisions?|withholding rates?)\b'),
+    'tax_residency': ('判定税务居民身份',
+        r'(?:判定|判断|确定|核查|识别)[^。；，]{0,26}(?:税务居民|税收居民|居民[/／]非居民|居民身份|非居民身份|居民状态)'
+        r'|\b(?:determine|assess|identify|establish|test)\b[^.;]{0,44}\b(?:tax residence|tax residency|residency status|resident or non[- ]resident)\b'),
+    'business_registration': ('准备公司设立与登记',
+        r'(?:完成|办理|准备|进行|登记|注册|创办|成立)[^。；，]{0,20}(?:公司设立|企业设立|公司注册|设立登记|工商登记|税务登记)'
+        r'|\b(?:form|register|incorporate|set up|establish)\b[^.;]{0,32}\b(?:company|corporation|legal entity|business registration)\b'),
+    'commercial_product_research': ('调研商品与选品',
+        r'(?:研究|调研|分析|比较|筛选|寻找)[^。；，]{0,30}(?:选品|商品机会|商品品类|商品竞争|电商利基|产品类别|适合.{1,14}销售的产品)'
+        r'|\b(?:product research (?:analysis|recommendations?)|conduct product research|research products? for sale|compare product opportunities|find profitable product niches)\b'),
+    'commercial_sales_planning': ('规划电商销售渠道',
+        r'(?:规划|制定|调整|选择|扩展)[^。；，]{0,24}(?:销售渠道|电商销售|跨渠道销售|出海策略|零售策略|批发策略)'
+        r'|\b(?:planning|guidance|strategy|recommendations?)\b[^.;]{0,45}\b(?:social selling|international selling|online retail|wholesale setup|sales channels?|omnichannel)\b'),
+    'commercial_pricing': ('制定定价与促销方案',
+        r'(?:设计|制定|评估|分析|优化|调整|规划)[^。；，]{0,20}(?:定价|促销|折扣|佣金结构)|(?:定价|促销)[^。；，]{0,15}(?:结构化分析|策略建议|建议方案)'
+        r'|\b(?:plan|create|analy[sz]e|optimi[sz]e|design|evaluate)\b[^.;]{0,28}\b(?:pricing|promotions?|discounts?)\b'
+        r'|\b(?:pricing|promotions?)\b[^.;]{0,20}\b(?:strategy|analysis|recommendations?)\b'),
+    'commercial_review': ('规划商品评价与售后',
+        r'(?:规划|制定|优化|设计|评估)[^。；，]{0,20}(?:商品评价|买家评论|售后服务|退换货|退款策略)'
+        r'|\b(?:planning|guidance|strategy)\b[^.;]{0,34}\b(?:review programs?|review encouragement|customer support|returns policy|after-sales service)\b'),
+    'advertising_strategy': ('制定广告投放策略',
+        r'(?:提供|规划|制定|比较|优化|调整)[^。；，]{0,30}(?:广告投放建议|投放选择|广告投放策略|投放策略|广告活动设置)'
+        r'|\b(?:recommendations?|guidance|strategy|planning)\b[^.;]{0,38}\b(?:advertising|paid campaigns?|sponsored products|ad placement)\b'
+        r'|\b(?:advertising|paid campaigns?|sponsored products)\b[^.;]{0,24}\b(?:strategy|guidance|recommendations?|planning)\b'),
+    'optimize_performance': ('优化运行性能',
+        r'(?:诊断|优化|评估|排查|改善|审计)[^。；，]{0,23}(?:运行速度|加载速度|页面性能|查询延迟|渲染性能|店铺速度|内存开销)'
+        r'|\b(?:audit|assess|improve|optimi[sz]e|tune|diagnose)\b[^.;]{0,38}\b(?:page speed|store speed|application performance|rendering performance|loading speed|query latency|vector index)\b'),
+    'git_workflow': ('管理代码版本与变更',
+        r'(?:暂存|提交|推送|合并|回退|变基)[^。；，]{0,23}(?:git\b|代码变更|代码提交|当前改动|分支|拉取请求)'
+        r'|\b(?:stage|commit|push|merge|rebase|revert)\b[^.;]{0,30}\b(?:git changes|git branch|code changes|the branch|pull requests?|commits?)\b'),
+    'interface_interaction': ('设计界面交互与变体',
+        r'(?:设计|打磨|改进|生成|产出)[^。；，]{0,25}(?:界面变体|界面交互|交互变体|微交互|页面变体)'
+        r'|\b(?:design|generate|create|refine|prototype)\b[^.;]{0,30}\b(?:ui variants?|microinteractions?|micro-interactions?|interface interactions?)\b'),
+    'legal_procedure_filing': ('办理法律申请与递交',
+        r'(?:提出|递交|提交|补正|办理|准备)(?:(?!(?:前|后|材料清单))[^。；，]){0,20}(?:起诉|上诉|异议申请|仲裁申请|行政复议|救济申请|诉讼申请|诉状|管辖异议)'
+        r'|\b(?:file|submit|lodge|prepare)\b[^.;]{0,33}\b(?:claim to the court|court filing|court application|formal objection|motion to the court|application for judicial review)\b'
+        r'|\b(?:widerspruch|klage|antrag|rechtsmittel)\b[^.;]{0,26}\b(?:einreichen|einlegen|zustellen|beim gericht einreichen)\b'),
+    'prepare_follow_up': ('拟定风险应对与下一步',
+        r'(?:拟定|确定|列出|提出|给出|建议)[^。；，]{0,20}(?:后续行动|风险应对|处置建议|下一步行动|整改措施|补救措施|缓解方案)'
+        r'|\b(?:risiken und nächste schritte|risiko und nächstem schritt|risiko- und handlungsempfehlung|maßnahmen zur risikominderung)\b'
+        r'|\b(?:recommend|propose|outline|identify)\b[^.;]{0,32}\b(?:next steps|mitigation steps|remedial actions|corrective actions)\b'),
+    'search_optimization': ('审计与优化搜索表现',
+        r'(?:分析|优化|诊断|审计|检查|改进|诊断)[^。；，]{0,25}(?:搜索排名|商品页搜索|有机搜索|站内搜索表现|seo\b|搜索收录)'
+        r'|(?:seo|搜索优化)[^。；，]{0,15}(?:审计|优化建议|分析)|\b(?:run|perform|conduct|prepare|do)\b[^.;]{0,24}\bseo audit\b'
+        r'|\b(?:analy[sz]e|improve|optimi[sz]e|audit)\b[^.;]{0,30}\b(?:search visibility|search rankings?|organic search performance)\b'),
+    'content_strategy': ('规划内容与营销素材',
+        r'(?:梳理|规划|制定|设计|整理|导出|创建)[^。；，]{0,26}(?:内容策略|内容选题|内容运营|视频营销策略|营销内容计划|编辑日程)'
+        r'|\b(?:plan|prepare|design|develop|create)\b[^.;]{0,28}\b(?:content strategy|editorial calendar|video marketing strategy|content brief)\b'),
+    'prepare_product_spec': ('编写产品需求与规格',
+        r'(?:编写|撰写|起草|组织|形成|整理|生成)[^。；，]{0,24}(?:产品需求(?!讨论)|产品规格|prd\b|产品\s*spec|用户故事)'
+        r'|\b(?:write|draft|prepare|create|organize)\b[^.;]{0,27}\b(?:product requirements document|product spec|prd|user stories)\b'),
+    'handle_support_requests': ('分流与跟进支持请求',
+        r'(?:分流|分派|跟进|处理|回复)[^。；，]{0,18}(?:工单|客户问题|支持请求|咨询请求)|(?:工单|支持请求)[^。；，]{0,14}(?:分流|分派|分类)'
+        r'|\b(?:triage|assign|route|follow up on|resolve)\b[^.;]{0,27}\b(?:support requests?|support tickets?|customer inquiries)\b'),
+    'route_work': ('按请求分派任务',
+        r'(?:根据|依据)[^。；，]{0,18}(?:请求|任务|意图)[^。；，]{0,18}(?:分派|路由|转交)|(?:分派|路由|转交)[^。；，]{0,18}(?:专项技能|专门流程|专门技能|子流程|专项工具)'
+        r'|\b(?:route|dispatch|delegate)\b[^.;]{0,25}\b(?:the request|requests|the task|tasks)\b[^.;]{0,30}\b(?:appropriate skill|specialized workflow|specialist)\b'),
+    'guided_discovery': ('通过访谈澄清需求与设计',
+        r'(?:通过|以|使用)[^。；，]{0,18}(?:访谈|追问|提问)[^。；，]{0,14}(?:澄清|梳理|打磨|完善)(?:.{0,12})(?:需求|计划|设计|方案)'
+        r'|\b(?:interview|ask) (?:the )?(?:user|stakeholders?)\b[^.;]{0,36}\b(?:clarify requirements|refine (?:a|the) plan|refine (?:a|the) design)\b'),
+    'data_partition': ('划分训练与验证数据',
+        r'(?:切分|划分|分区|准备|拆分)[^。；，]{0,14}(?:训练集|验证集|测试集|数据集分区)|训练[、,/].{0,8}验证[、,/].{0,8}测试分区'
+        r'|\b(?:split|partition|stratify)\b[^.;]{0,30}\b(?:dataset|training data|test set|validation set)\b'),
+    'agent_design': ('设计智能体行为与记忆',
+        r'(?:设计|配置|增强|定义|选择|改进)[^。；，]{0,25}(?:智能体的行为|智能体行为|主动行为模式|适合的记忆类型|智能体记忆|代理记忆|agent memory)'
+        r'|\b(?:design|configure|improve|implement|choose)\b[^.;]{0,31}\b(?:agent behavior|agent memory|agent persona|memory types?|proactive agent behaviors?)\b'),
+    'conversion_strategy': ('优化电商页面与转化',
+        r'(?:分析|优化|评估|改善|提升|调整)[^。；，]{0,24}(?:转化率|转化问题|购物转化|店铺转化|落地页表现|结账流程|购买体验)'
+        r'|\b(?:conversion optimization (?:guidance|strategy)|optimi[sz]e store conversion|identify the main conversion problem|landing-page analysis|checkout optimization)\b'),
+    'inventory_planning': ('规划库存与订单履约',
+        r'(?:评估|规划|安排|优化|分析|制定)[^。；，]{0,22}(?:库存管理|库存水平|库容|库存补货|订单履约|运力和库存|履约方案)'
+        r'|\b(?:inventory management through strategic guidance|fulfillment setup|plan inventory|inventory replenishment strategy|optimi[sz]e order fulfillment)\b'),
+    'retention_strategy': ('规划客户留存与复购',
+        r'(?:整理|优化|规划|建立|制定|设计)[^。；，]{0,22}(?:客户留存|复购|会员计划|忠诚度计划|生命周期策略)'
+        r'|\b(?:loyalty program strategy|guidance[^.;]{0,30}loyalty programs|plan customer retention|retention strategy|improve repeat purchases)\b'),
+    'financial_workpapers': ('编制财税工作底稿',
+        r'(?:编制|整理|制作|生成|形成)[^。；，]{0,20}(?:财务底稿|会计底稿|财税工作底稿|纳税工作底稿|审计工作底稿)'
+        r'|\b(?:prepare|produce|compile|complete)\b[^.;]{0,35}\b(?:accounting working papers|tax working papers|audit workpapers|tax and accounting working papers)\b'),
+    'coding_conventions': ('应用编码规范',
+        r'(?:应用|遵循|采用|统一)[^。；，]{0,20}(?:编码约定|编码规范|代码风格|代码质量约定)'
+        r'|\b(?:apply|follow|enforce)\b[^.;]{0,22}\b(?:coding conventions|coding standards|code style|language style guide)\b'),
 }
 
 ACTION_PATTERNS = {key: re.compile(pattern, re.I) for key, (_, pattern) in TASK_ACTIONS.items()}
@@ -174,9 +280,22 @@ EMPTY_STUB = re.compile(
     r'\b(?:description|metadata|links?) only\b|\bno (?:actual|concrete) (?:procedure|method|workflow)\b', re.I)
 
 
+def fixture_path(path):
+    """A file under an explicit test fixture directory represents a sample for that suite."""
+    parts = [piece.casefold() for piece in PurePosixPath(path).parts]
+    return any((parent in ('test', 'tests') and (child == 'fixtures' or child.endswith('-fixtures')))
+               or (parent == 'evals' and child in ('skills', 'test_skills'))
+               or (parent == 'mcp_servers' and child.startswith('.test-client') and 'tests' in parts[:index])
+               or (parent == 'test_projects' and 'canary_specs' in parts[:index] and 'tests' in parts[:index])
+               for index, (parent, child) in enumerate(zip(parts, parts[1:])))
+
+
 def material_kind(skill):
     """Give an entry-level label supported by its own title, summary or saved steps."""
     title, summary = skill.get('record_title', '').strip(), skill.get('summary', '').strip()
+    source_path = skill.get('record_source_path', '')
+    if source_path and fixture_path(source_path):
+        return 'test_fixture', 'source_path', source_path
     for label, pattern in KIND_PATTERNS.items():
         if pattern.search(title):
             return label, 'title', title

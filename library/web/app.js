@@ -256,7 +256,7 @@ function card(item) {
   const label = categories.get(item.category)?.label;
   link.append(element('span', item.topic ? label + ' · ' + item.topic : label, 'pill'));
   if (item.tag_match_source) {
-    link.append(element('span', item.tag_match_source === 'reviewed' ? '标签已审' : '规则线索 · 待复核', 'pill'));
+    link.append(element('span', item.tag_match_source === 'reviewed' ? '标签已审' : '标签线索 · 待复核', 'pill'));
   }
   link.append(element('h3', item.title));
   if (item.match) {
@@ -509,13 +509,15 @@ function renderDetail(data) {
     const evidence = element('details');
     evidence.append(element('summary', heading));
     const fieldNames = { goal: '目标', applicability: '适用条件', inputs: '输入', outputs: '输出',
-      title: '标题', summary: '摘要', steps: '步骤' };
+      title: '标题', summary: '摘要', steps: '步骤', source_path: '来源路径', raw_text: '入口原文' };
     for (const fact of facts) {
       const value = enrichmentLabel(fact.dimension, fact.value_id);
       const position = fact.task_position;
       const task = Number.isInteger(position) ? record.content.tasks?.[position - 1] : null;
       const context = task?.goal || (fact.scope === 'skill' && !fact.field ? '摘要' : '');
-      const label = [value, enrichmentRoles[fact.role], fieldNames[fact.field], context].filter(Boolean).join(' · ');
+      const label = [value, enrichmentRoles[fact.role], fieldNames[fact.field],
+        fact.raw_line ? '第 ' + fact.raw_line + ' 行' : '', fact.model ? '模型辅助，已核对引文' : '', context]
+        .filter(Boolean).join(' · ');
       const row = element('div');
       row.append(element('strong', label), element('blockquote', fact.quote));
       if (task) row.append(button('查看任务', () => {
@@ -557,7 +559,7 @@ function renderDetail(data) {
     const priority = (fact) => 2 * Number(fact.task_position === matchedPosition)
       + Number(selectedTags.some(([dimension, value]) => fact.dimension === dimension && fact.value_id === value));
     const evidence = [...data.tag_evidence].sort((first, second) => priority(second) - priority(first));
-    root.append(tagEvidence(evidence, '任务线索 · 规则匹配，待复核'));
+    root.append(tagEvidence(evidence, '任务线索 · 待复核'));
   }
   const tabs = element('div', null, 'tabs');
   const body = element('section', null, 'detail-body source-list');

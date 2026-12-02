@@ -34,6 +34,17 @@ class TagEvidenceTests(unittest.TestCase):
         self.assertNotIn(('output_kind', 'document'), clues(outputs=['Interactive API documentation at /docs']))
         self.assertNotIn(('output_kind', 'document'), clues(outputs=['申报截止日（按文档所述）']))
 
+    def test_more_specific_deliverables_preserve_direction(self):
+        found = clues(inputs=['案件事实和交易文件', '用户指定输出格式为检查清单'],
+                      outputs=['Tatbestandsmatrix mit konkreten Belegen', '应纳税额', '核查清单的链接'])
+        self.assertEqual(found['input_kind', 'case_material'][0], 'inputs')
+        self.assertEqual(found['output_kind', 'assessment_matrix'][0], 'outputs')
+        self.assertEqual(found['output_kind', 'tax_computation'][0], 'outputs')
+        self.assertNotIn(('output_kind', 'checklist'), found)
+        self.assertNotIn(('output_kind', 'checklist'), clues(outputs=['Benötigter Output-Typ: Memo, Checkliste, Tabelle']))
+        supplied = task_evidence({'goal': '', 'applicability': '', 'outputs': '["Prüfmatrix oder Checkliste"]'})
+        self.assertEqual({row[4] for row in supplied}, {'alternative'})
+
     def test_terms_need_the_relevant_action_or_tool(self):
         self.assertNotIn(('task_action', 'ci'), clues('创建并运行 Qwik City 项目'))
         self.assertNotIn(('task_action', 'analyze'), clues('从接口获取搜索分析数据'))

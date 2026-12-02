@@ -24,6 +24,10 @@ FORMAT_REQUEST = re.compile(
     r'(?:输出|导出|返回|结果|目标)(?:的)?(?:文件)?格式|(?:输出|导出)(?:的)?(?:文件)?(?:路径|名)|'
     r'期望产出|需生成的格式|\b(?:output|export)(?: file)? (?:format|path|name)|desired output|'
     r'--(?:format|out(?:put)?)\b|(?:^|[、,，]\s*)format\s*[(（:：=]', re.I)
+REQUESTED_ARTIFACT_TYPE = re.compile(
+    r'^\s*(?:benötigter output[- ]typ|所需(?:的)?输出(?:形态|形式|类型)|期望(?:的)?输出(?:形态|形式|类型)|'
+    r'requested (?:output type|format)|desired output (?:type|format))\s*[:：]', re.I)
+OUTPUT_ALTERNATIVE = re.compile(r'或者|可选产出|或|\b(?:or|oder|alternatively)\b', re.I)
 BACKGROUND = re.compile(r'是否(?:需要|应|要|生成)|询问用户是否|评估是否|计划是否|仅评估|分析是否|建议如何|\b(?:whether to|consider whether|assess whether|ask whether|suggest strategies)\b', re.I)
 CLAUSE_BREAK = re.compile(r'[。；;\n]+')
 
@@ -39,6 +43,9 @@ INPUT_TERMS = {
     'database': '数据库连接|数据库实例|database connection|database instance|database dump',
     'api_payload': '请求体|API 请求参数|request body|request payload|api payload',
     'user_constraints': '用户约束|用户指定的限制|用户提供的约束|user constraints|user-supplied constraints',
+    'case_material': '案件事实|案卷|案件材料|交易文件|证明材料|陈述材料|证据清单|case file|case facts|transaction documents|verfahrensakte|beweismittel|documentos del caso|documentos probatorios',
+    'source_reference': '适用法条|法律条文|适用规范文本|参考原文|来源材料|官方税表说明|参考资料文件|source material|reference documentation|governing statute|reference files|rechtsquellen|aktuelle normfassung|textos normativos',
+    'project_context': '现有项目结构|当前系统状态|目标使用场景与约束|用户提供的项目背景|已有方案与约束|project context|current system configuration|existing project structure|project background',
 }
 OUTPUT_TERMS = {
     'report': '报告|report|reports',
@@ -51,6 +58,21 @@ OUTPUT_TERMS = {
     'video': '视频文件|生成的视频|mp4|webm|video file',
     'configuration': '配置文件|config file|configuration file|dockerfile|compose.yaml',
     'decision_or_plan': '实施计划|项目计划|迁移计划|发布计划|测试计划|行动计划|决策记录|诉讼策略|争议处置方案|申报路线图|可执行路线图|implementation plan|project plan|test plan|decision record|litigation strategy',
+    'agreement_draft': '合同文本|合同条款草案|协议文本|协议草稿|协议草案|合同模板|担保协议文本|期权协议草案|vendor agreement template|agreement draft|contract draft|settlement agreement draft|vollständiger vertrag|vertragsfassung|vertragsentwurf|vereinbarungsentwurf|reusable vendor agreement template|minuta de contrato',
+    'filing_draft': '诉状草稿|书面起诉状|起诉书|答辩状|抗辩书|上诉状|异议书|代理词|申请书草稿|判决书草案|court filing draft|draft pleading|pleading template|schriftsatz mit bestimmtem antrag|klageschrift|klageerwiderung|widerspruchsschreiben|motivo de apelación|petição inicial',
+    'assessment_findings': '核查结论|核查结果|审查成果|审查报告|审查结论|审查产物|评审结论|合规结论|审计发现|风险评级|检查结果清单|prüfungsergebnis|prüfprodukt|prüfergebnis|review findings|audit findings|assessment findings',
+    'assessment_matrix': '审查矩阵|案件矩阵|构成要件矩阵|要件矩阵|举证矩阵|事实矩阵|风险矩阵|合规矩阵|争点矩阵|prüfmatrix|tatbestandsmatrix|tatsachenmatrix|anspruchsmatrix|fallbezogene matrix|risk matrix|assessment matrix|evidence matrix|matriz de riesgos|matriz de riscos|matriz de análisis',
+    'checklist': '核查清单|检查清单|提交清单|申请材料清单|验收清单|核验清单|备查清单|准备清单|审查清单|prüfcheckliste|checkliste|review checklist|filing checklist|validation checklist|checklist|lista de verificación|lista de verificação',
+    'tax_computation': '应纳税额|应纳税所得额|预扣税额|预提税额|缴费金额|税款计算|预缴金额|salary tax|taxable salary|taxable income|tax due|tax computation|tax amount|steuerbetrag|steuerberechnung|impuesto calculado|cálculo del impuesto',
+    'implementation_artifact': '已编译的|编译所得|可执行二进制|安装包|编译产物|wasm 文件|compiled binary|compiled artifact|compiled module|distribution package',
+    'scope_determination': '适用性判断|是否适用的结论|合规性判断|身份认定结论|会计分类结论|税务处理意见|applicability determination|eligibility determination|residency analysis|tax treatment determination|zuständigkeitsentscheidung|verfassungswidrig oder verfassungsgemäß|anwendbarkeitsprüfung',
+    'follow_up_recommendations': '后续行动建议|后续开示建议|优先行动项|下一步行动|行动优先级|整改措施清单|可执行步骤与建议|prioritized action items|recommended next steps|actionable recommendations|implementation recommendations|handlungs­empfehlung|handlungsempfehlung|konkrete nächste schritte|recomendaciones prioritarias',
+    'missing_materials': '缺失材料清单|缺件清单|缺失文件清单|材料缺口清单|待补材料列表|证据缺口清单|fehlende unterlagen liste|lückenliste|nachforderungsliste|missing documents list|list of missing evidence',
+    'written_reply': '书面答复|回应草稿|回函草案|客户通知文案|客户答复模板|客户信函草稿|回复模板|通知草稿|rückfrageschreiben|antwortentwurf|mandantenbrief|draft reply|written response|response template|draft notice',
+    'connection_status': '连接状态|经验证的连接|已核验的连接状态|账号连接状态|connection status|verified rube mcp availability|connection confirmed|active connector status',
+    'technical_design': '技术设计方案|界面设计方案|设计规格|架构设计图|自动化架构|系统上下文图|表结构设计|数据模型图|接口契约|technical design specification|design specification|architecture diagram|automation architecture|system context map|database schema design',
+    'requirements_brief': '需求说明|产品需求文档|用户故事|验收标准清单|需求摘要|范围与非目标|clarified brief|decision boundaries|product requirements document|user stories with acceptance criteria|requirements brief',
+    'edited_copy': '改写文本|重写文本|简化重讲文本|润色稿|审定文案|已编辑副本|变更摘要|shortened response|revised text|rewritten copy|edited copy|change summary|simplified version',
 }
 ARTIFACTS = {
     'input_kind': {**{key: term_pattern(terms.casefold()) for key, terms in INPUT_TERMS.items()},
@@ -64,7 +86,9 @@ INPUT_EXCLUSIONS = {
     'repository': re.compile(r'(?:git\s*)?(?:代码)?仓库(?:状态|历史|元数据)|repository\s+(?:state|status|metadata)|独立于.{0,12}仓库', re.I),
     'image': re.compile(r'图片格式|图像格式|截图能力|image format|svg rendering', re.I),
 }
-OUTPUT_EXCLUSIONS = {'document': re.compile(r'文档(?:链接|入口|位置)|按文档所述|interactive api documentation at', re.I)}
+OUTPUT_EXCLUSIONS = {'document': re.compile(r'文档(?:链接|入口|位置)|按文档所述|interactive api documentation at', re.I),
+                     'filing_draft': re.compile(r'起诉书(?:期限|送达日期|名称|编号)|答辩状(?:期限|提交日期)|自动检索的', re.I),
+                     'checklist': re.compile(r'(?:核查|检查|提交|审查|办理)清单的?(?:模板位置|链接)|checklist (?:link|url|location)', re.I)}
 ACTION_EXPLICIT = {key: re.compile(pattern, re.I) for key, pattern in {
     'test': r'(?:编写|撰写|生成|新增|补充|设计|实现)[^，。；]{0,24}(?:测试|用例)(?!报告|结果|总结|清单|统计)|\b(?:write|create|generate|add|implement)\b[^.;]{0,32}\btests?\b(?!\s+(?:report|results?|summary|statistics))',
     'ci': r'(?:配置|设置|搭建|创建|设计|接入)[^，。；]{0,18}(?:(?<![a-z0-9])ci(?![a-z0-9])|持续集成|自动化测试流水线)|\b(?:set up|configure|create|generate|build)\b[^.;]{0,28}\bci\b',
@@ -130,6 +154,21 @@ def evidence_values():
               for dimension, tags in value_catalog().items()}
     values['task_action'].update({key: label for key, (label, _) in TASK_ACTIONS.items()})
     values['tools'].update({key: label for key, (label, _) in MORE_TOOLS.items()})
+    values['kind']['test_fixture'] = '测试样本'
+    values['kind']['capability_overview'] = '能力说明'
+    values['kind']['security_evaluation'] = '安全评估材料'
+    values['input_kind']['case_material'] = '案件或审查材料'
+    values['input_kind'].update({'source_reference': '原始规范或参考资料', 'project_context': '现有项目背景与环境信息'})
+    values['output_kind'].update({
+        'agreement_draft': '协议或合同草案', 'filing_draft': '诉讼或申请文书',
+        'assessment_findings': '审查结论或发现', 'assessment_matrix': '审查或证据矩阵',
+        'checklist': '检查或办理清单', 'tax_computation': '税务或缴费计算结果',
+        'implementation_artifact': '编译或打包产物',
+        'scope_determination': '适用性或范围判定', 'follow_up_recommendations': '后续行动建议',
+        'missing_materials': '待补材料清单', 'written_reply': '书面答复或通知',
+        'connection_status': '集成连接状态', 'technical_design': '技术设计与接口规格',
+        'requirements_brief': '需求说明与验收要求', 'edited_copy': '改写或编辑文稿',
+    })
     return values
 
 
@@ -165,11 +204,14 @@ def task_evidence(task):
         for item in items:
             if NEGATION.search(item) or (field == 'inputs' and FORMAT_REQUEST.search(item)):
                 continue
+            if field == 'outputs' and REQUESTED_ARTIFACT_TYPE.search(item):
+                continue
             folded = item.casefold()
+            role = 'alternative' if field == 'outputs' and OUTPUT_ALTERNATIVE.search(item) else None
             for label, pattern in ARTIFACTS[dimension].items():
                 exclusion = (INPUT_EXCLUSIONS if field == 'inputs' else OUTPUT_EXCLUSIONS).get(label)
                 if pattern.search(folded) and not (exclusion and exclusion.search(item)):
-                    add(dimension, label, field, item)
+                    add(dimension, label, field, item, role)
 
     if goal and not NEGATION.search(goal) and not BACKGROUND.search(goal):
         folded = goal.casefold()
