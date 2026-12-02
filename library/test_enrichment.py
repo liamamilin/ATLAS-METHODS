@@ -126,10 +126,12 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
             {'position': 2, 'goal': '不得覆盖原文件。'},
             {'position': 3, 'goal': '仅预览更改，预览不会覆盖原文件。'},
             {'position': 4, 'goal': '写入新的成果文件，除非用户明确要求覆盖原文件。'},
+            {'position': 5, 'goal': '改写文件，并在校验通过后覆盖原文件。'},
+            {'position': 6, 'goal': '在检查通过后也不会覆盖原文件。'},
         ]}
         candidates = closed_phrase_candidates(row, 'source')
         self.assertEqual([(item['scope']['task_position'], item['role']) for item in candidates],
-                         [(1, 'alternative'), (2, 'prohibited'), (4, 'conditional')])
+                         [(1, 'alternative'), (2, 'prohibited'), (4, 'conditional'), (5, 'conditional')])
         self.assertTrue(all(item['value_id'] == 'file_overwrite' and not item['accepted'] for item in candidates))
 
         annotation = map_record(row, row['tasks'])
@@ -140,9 +142,14 @@ class EnrichmentAcceptanceTests(unittest.TestCase):
              'quote': '不得覆盖原文件', 'task_position': None},
             {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'role': 'required',
              'quote': '覆盖原文件', 'task_position': None},
+            {'dimension': 'side_effects', 'value_id': 'file_overwrite', 'role': 'required',
+             'quote': '在校验通过后覆盖原文件', 'task_position': 5},
         ]}, row)
-        self.assertEqual([item['program_evidence'] for item in annotation['facts']], [False, True, False])
+        self.assertEqual([item['program_evidence'] for item in annotation['facts']], [False, True, False, True])
         self.assertEqual(annotation['facts'][1]['scope'], {'level': 'task', 'task_position': 2})
+        self.assertEqual(annotation['facts'][-1]['role'], 'conditional')
+        self.assertEqual(annotation['facts'][-1]['role_received'], 'required')
+        self.assertFalse(annotation['facts'][-1]['accepted'])
 
     def test_release_rule_uses_declared_applicability_and_keeps_audit_pending(self):
         from enrichment import closed_phrase_candidates

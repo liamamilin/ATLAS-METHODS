@@ -114,6 +114,10 @@ EFFECT_PREFIX = re.compile(
 EFFECT_CONDITION = re.compile(r'除非|仅当|只有|(?:如|若|当)[^。，、；]{0,32}(?:选择|明确|要求|允许)|\bunless\b|\bonly if\b', re.IGNORECASE)
 EFFECT_OUTCOME = re.compile(r'结果|会|将|直接|自动|原地|就|will\s+|does\s+', re.IGNORECASE)
 FILE_OVERWRITE_PATTERN = re.compile(ADDITIONAL_PATTERNS['side_effects', 'file_overwrite'].pattern, re.IGNORECASE)
+OVERWRITE_AFTER_CHECK = re.compile(
+    r'(?:(?:校验|验证|检查|测试|审核)通过|通过(?:校验|验证|检查|测试|审核))(?:后|之后)(?:再|才|会)?\s*$'
+    r'|after (?:passing|successful) (?:validation|verification|tests?|review)\s*$', re.IGNORECASE,
+)
 NO_CHARGE_PREFIX = re.compile(r'(?:不|不会|未|未曾|无需|does not\s+|will not\s+|not\s+)$', re.IGNORECASE)
 RELEASE_EXCLUSION = re.compile(r'(?:不应|不得|不要|禁止|不允许|避免|不是|不适用)(?:在|于)?\s*$', re.IGNORECASE)
 RELEASE_EXCLUSION_AFTER = re.compile(r'^\s*(?:无需|不用|不得|不需要|不适用|不应)')
@@ -1191,7 +1195,8 @@ def file_overwrite_evidence(text):
             marker = EFFECT_PREFIX.search(local)
             if marker:
                 roles.add(marker.lastgroup)
-            elif (EFFECT_CONDITION.search(local) or re.search(r'时(?:会|才|可能)?\s*$', local)
+            elif (EFFECT_CONDITION.search(local) or OVERWRITE_AFTER_CHECK.search(local)
+                  or re.search(r'时(?:会|才|可能)?\s*$', local)
                   or re.match(r'时(?![间刻代])', clause[match.end():])):
                 roles.add('conditional')
             elif EFFECT_OUTCOME.search(local[-12:]):
@@ -1350,6 +1355,9 @@ def absorb_facts(annotation, payload, skill):
                 if (quote in context or context in quote) and scope_supports(skill_row, context, task_position)
             }
             quoted_roles = {context_role for _, context_role in file_overwrite_evidence(quote)}
+            if role == 'required' and contexts == quoted_roles == {'conditional'}:
+                role = 'conditional'
+                role_status = 'corrected_from_quote'
             evidenced = scope_supports(skill_row, quote, task_position) and contexts == {role} and quoted_roles == {role}
         item = fact(
             annotation['record_id'],
@@ -1731,7 +1739,48 @@ def load_run_entries(path):
     return state.get('completed') or {}
 
 
-def publish_runs(run_dirs, destination, database, *, apply=False, exclude=()):
+def _reviewed_task_slot(item):
+    scope = item.get('scope') or {}
+    position, value = scope.get('task_position'), item.get('value_id')
+    if (scope.get('level') == 'task' and type(position) is int and position > 0 and value
+            and satisfies(item, item['dimension'], {value}, 'any')):
+        return item['dimension'], value, position
+    return None
+
+
+def append_reviewed_tasks(previous, incoming):
+    """Add newly reviewed task positions while retaining the earlier annotation and decisions."""
+    import copy
+
+    if (not previous.get('source_hash') or previous['source_hash'] != incoming['source_hash']
+            or previous.get('input_evidence') != incoming.get('input_evidence')):
+        return None, 'append_source_changed'
+    slots = {_reviewed_task_slot(item) for item in previous['facts']}
+    additions = []
+    for item in incoming['facts']:
+        slot = _reviewed_task_slot(item)
+        if slot and slot not in slots and item.get('program_evidence') is True and item.get('quote'):
+            additions.append(item)
+    old_ids = {item.get('fact_id') for item in previous['facts']}
+    new_ids = [item.get('fact_id') for item in additions]
+    if any(not fact_id or fact_id in old_ids for fact_id in new_ids):
+        return None, 'append_fact_collision'
+    if not additions:
+        return previous, []
+    merged = copy.deepcopy(previous)
+    merged['facts'].extend(copy.deepcopy(additions))
+    quality = incoming['quality']
+    merged['quality'].setdefault('task_supplements', []).append({
+        'published_from': quality.get('published_from'), 'fact_ids': new_ids,
+        'generation_session_id': quality.get('generation_session_id'), 'review_session_id': quality.get('review_session_id'),
+    })
+    enforce_acceptance_invariant(merged)
+    merged['fingerprint'] = digest({'record_id': merged['record_id'], 'source_hash': merged['source_hash'],
+                                    'facts': merged['facts']})
+    return merged, new_ids
+
+
+def publish_runs(run_dirs, destination, database, *, apply=False, exclude=(), append_tasks=False):
     """Merge reviewed run snapshots. Drafts stay out. Unrelated published records stay."""
     import copy
     shared = global_writer_lock()
@@ -1830,8 +1879,19 @@ def publish_runs(run_dirs, destination, database, *, apply=False, exclude=()):
             if folder.is_file():
                 existing = [json.loads(line) for line in folder.read_text(encoding='utf-8').splitlines() if line.strip()]
         merged = {item['record_id']: item for item in existing}
+        appended = {}
         for record_id, item in chosen.items():
             old = merged.get(record_id)
+            if old and append_tasks:
+                combined, result = append_reviewed_tasks(old, item)
+                if combined is None:
+                    conflicts.append({'id': record_id, 'reason': result})
+                elif result:
+                    merged[record_id] = combined
+                    appended[record_id] = result
+                else:
+                    skipped.append({'id': record_id, 'reason': 'no_new_reviewed_task_facts'})
+                continue
             if old and old.get('fingerprint') != item.get('fingerprint'):
                 conflicts.append({'id': record_id, 'reason': 'would_replace_existing'})
                 continue
@@ -1843,6 +1903,8 @@ def publish_runs(run_dirs, destination, database, *, apply=False, exclude=()):
             'dry_run': not apply, 'writes': 0,
             'normalized_identical_rejects': normalized,
         }
+        if append_tasks:
+            plan['appended_task_facts'] = appended
         for item in chosen.values():
             grade = item['quality'].get('grade')
             plan['grades'][grade] = plan['grades'].get(grade, 0) + 1
@@ -2393,6 +2455,8 @@ def run(argv=None):
     parser.add_argument('--manifest', type=Path, help='Manifest file written by the manifest command. run selects these ids in input order and checks source_hash before any model call')
     parser.add_argument('--ids', help='Comma-separated record ids in the order to keep, 1 to 48. Used by manifest and pilot. run does not accept this')
     parser.add_argument('--run', action='append', default=[], help='Finished run directory. Repeat once per slice. Used by publish')
+    parser.add_argument('--append-reviewed-tasks', action='store_true',
+                        help='Publish accepted facts for newly covered task positions on the same fixed source')
     parser.add_argument('--exclude', default='', help='Comma-separated record ids publish must leave out, and label-pack planning must not select. The source run directory is not modified')
     parser.add_argument('--exclude-file', type=Path, help='More record ids label-pack planning must not select, comma or newline separated')
     parser.add_argument('--will-not-retry-file', type=Path, help='Record ids already marked will_not_retry. Label-pack planning does not select them and does not retry them')
@@ -2405,7 +2469,7 @@ def run(argv=None):
     parser.add_argument('--ledger', type=Path, help='Persistent queue ledger. A new --out does not reset it')
     parser.add_argument('--ids-file', type=Path, help='Queue ids, comma or newline separated, 1 to 96')
     parser.add_argument('--focus-file', type=Path,
-                        help='Queue plan: JSON object mapping record IDs to lists of dimension/value_id targets')
+                        help='Queue plan: map record IDs to dimension/value_id targets with optional @task_position')
     parser.add_argument('--include-task-inputs', action='store_true',
                         help='Queue plan: pin and supply inputs from the corresponding normalized SkillRecords')
     parser.add_argument('--batch-sizes', default='8', help='Comma-separated pack targets. Benchmark forces 8,16,32')
@@ -2421,6 +2485,8 @@ def run(argv=None):
     parser.add_argument('--control-manifest', type=Path, help='Official 16-record single-record control manifest. Must be a development subset')
     parser.add_argument('--preparation-sha256', default='', help='Hash of the preparation note. That note is not an executable plan')
     args = parser.parse_args(argv)
+    if args.append_reviewed_tasks and args.command != 'publish':
+        parser.error('--append-reviewed-tasks is used by publish')
     if args.focus_file and (args.command != 'queue' or args.action != 'plan' or args.ids or args.ids_file
                             or args.by_label or args.benchmark or args.dev_manifest or args.heldout_manifest
                             or args.control_manifest):
@@ -2506,7 +2572,8 @@ def run(argv=None):
         if not args.database or not args.run:
             raise SystemExit('publish needs --database and at least one --run directory')
         report = publish_runs(args.run, args.out, args.database, apply=args.apply,
-                              exclude=[piece.strip() for piece in args.exclude.split(',') if piece.strip()])
+                              exclude=[piece.strip() for piece in args.exclude.split(',') if piece.strip()],
+                              append_tasks=args.append_reviewed_tasks)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 2 if report.get('conflicts') else 0
     if args.command == 'run':

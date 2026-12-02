@@ -4,19 +4,21 @@ import sqlite3
 import subprocess
 import sys
 import unittest
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from unittest.mock import patch
 
 from build import SCHEMA
 from enrichment import (
-    dedupe_identical_facts, map_record, program_evidence, publish_runs, search_annotations, source_digest, supplied_text,
+    Store, dedupe_identical_facts, fact, map_record, program_evidence, publish_runs, search_annotations, source_digest,
+    supplied_text,
 )
 from enrichment_queue import (
     Ledger, batch_generation_prompt, batch_review_prompt, benchmark_schedule, build_plan, choose_dev_arm,
     estimate_tokens, fit_budget, load_queue_ids, pack_records, parse_model_json, rule_candidates, validate_plan,
 )
-from tag_audit import inspect_task_input_signals
+from tag_audit import audit, inspect_task_input_signals
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -181,8 +183,10 @@ class QueueTests(unittest.TestCase):
             self.assertFalse(program_evidence(enriched, 'output_kind', 'spreadsheet', input_text, 1))
             self.assertTrue(program_evidence(enriched, 'output_kind', 'spreadsheet', output_text, 1))
             self.assertFalse(program_evidence(enriched, 'input_kind', 'spreadsheet', output_text, 1))
-            signals, counts, errors = inspect_task_input_signals(database)
+            task_signals = defaultdict(set)
+            signals, counts, errors = inspect_task_input_signals(database, task_signals=task_signals)
             self.assertEqual(signals, {('input_kind', 'image'): {record_id}})
+            self.assertEqual(task_signals['input_kind', 'spreadsheet'], {(record_id, 1)})
             self.assertEqual(counts['records_with_new_input_text'], 1)
             self.assertFalse(errors)
             plan = build_plan([enriched], batch_sizes=(1,), control_ids=[], development_ids=[], holdout_ids=[],
@@ -292,6 +296,74 @@ class QueueTests(unittest.TestCase):
         return [json.loads(line) for line in Path(log).read_text(encoding='utf-8').splitlines()
                 if line.strip() and json.loads(line)[:1] == ['run']]
 
+    def test_audit_keeps_other_task_leads_for_an_accepted_value(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            record_id = 'a' * 32
+            database = self._database(root, [(record_id, '目录', '使用 Playwright 编写测试。')])
+            with sqlite3.connect(database) as connection:
+                connection.execute('INSERT INTO catalog_tasks(skill, position, goal, applicability, outputs, tags) '
+                                   'VALUES (?,?,?,?,?,?)', (record_id, 2, '编写测试并汇总结果。', '',
+                                                            '["测试结果报告"]', '{}'))
+            annotation = map_record({'id': record_id}, [])
+            item = fact(record_id, {'level': 'task', 'task_position': 1}, 'task_action', 'test', 'required',
+                        'direct_explicit', '编写测试', 'task', 'example-source', 'model_generation')
+            item.update(accepted=True, review_decision='accept')
+            annotation['facts'] = [item]
+            Store(root / 'enrichment').apply([annotation], 'audit-smoke')
+            pending = root / 'pending.jsonl'
+            result = audit(database, root / 'enrichment', pending_out=pending)
+            testing, = [item for item in result['source_signals'] if item['value_id'] == 'test']
+            self.assertEqual((testing['signal_without_value'], testing['tasks_without_value']), (0, 1))
+            row = json.loads(pending.read_text())
+            leads = {(item['dimension'], item['value_id']): item['task_positions'] for item in row['candidate_signals']}
+            self.assertEqual(leads, {('task_action', 'test'): [2], ('output_kind', 'report'): [2]})
+
+    def test_publication_can_append_reviewed_task_without_replacing_existing_evidence(self):
+        with TemporaryDirectory() as temp, patch('enrichment.global_writer_lock', side_effect=TemporaryFile):
+            root = Path(temp)
+            record_id = 'a' * 32
+            database = self._database(root, [(record_id, '目录', '使用 Playwright 编写测试。')])
+            with sqlite3.connect(database) as connection:
+                connection.execute('INSERT INTO catalog_tasks(skill, position, goal, applicability, outputs, tags) '
+                                   'VALUES (?,?,?,?,?,?)', (record_id, 2, '使用 Playwright 编写端到端测试。', '', '[]', '{}'))
+            skill, = load_queue_ids(database, [record_id])
+            annotations = []
+            for task in skill['tasks']:
+                position = task['position']
+                annotation = map_record(skill, skill['tasks'], source_hash=source_digest(skill))
+                item = fact(record_id, {'level': 'task', 'task_position': position}, 'task_action', 'test', 'required',
+                            'direct_explicit', task['goal'], 'task', annotation['source_hash'], 'model_generation')
+                item.update(accepted=True, review_decision='accept', program_evidence=True)
+                annotation['facts'].append(item)
+                annotation['fingerprint'] = item['fact_id']
+                annotation['quality'].update(model_review='completed', review_session_id=f'review-{position}')
+                annotations.append((annotation, item))
+            folder = root / 'staged'
+            folder.mkdir()
+            store = Store(root / 'enrichment')
+            old, old_fact = annotations[0]
+            added, added_fact = annotations[1]
+            original = store.apply([old], 'fixture')['snapshot']
+            (folder / 'batch-state.json').write_text(json.dumps({'completed': {
+                record_id: {'phase': 'reviewed', 'annotation': added},
+            }}), encoding='utf-8')
+            refused = publish_runs([folder], store.out, database)
+            self.assertEqual(refused['conflicts'][0]['reason'], 'would_replace_existing')
+            preview = publish_runs([folder], store.out, database, append_tasks=True)
+            self.assertEqual(preview['appended_task_facts'], {record_id: [added_fact['fact_id']]})
+            self.assertEqual(store.current()['snapshot'], original)
+            publish_runs([folder], store.out, database, apply=True, append_tasks=True)
+            pointer = store.current()
+            current = json.loads((store.out / 'snapshots' / pointer['snapshot'] / 'annotations.jsonl').read_text())
+            self.assertEqual([f['fact_id'] for f in current['facts'] if f.get('accepted')],
+                             [old_fact['fact_id'], added_fact['fact_id']])
+            self.assertEqual(current['quality']['review_session_id'], 'review-1')
+            self.assertEqual(current['quality']['task_supplements'][0]['review_session_id'], 'review-2')
+            self.assertEqual(pointer['previous'], original)
+            twice = publish_runs([folder], store.out, database, apply=True, append_tasks=True)
+            self.assertEqual(twice['writes'], 0)
+
     def test_focused_queue_seals_targets_and_reviews_only_the_requested_facts(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
@@ -300,7 +372,8 @@ class QueueTests(unittest.TestCase):
                 (first, '需要登录才能继续。', '使用 Python 排查。'),
                 (second, '需要登录才能继续。', '使用 Python 排查。'),
             ])
-            targets = {first: ['tools/python'], second: ['requirements/authentication']}
+            targets = {first: ['tools/python@1', 'requirements/authentication@1'],
+                       second: ['requirements/authentication']}
             focus, plan, ledger, log = (root / name for name in ('focus.json', 'plan.json', 'ledger', 'calls.log'))
             focus.write_text(json.dumps(targets), encoding='utf-8')
             planned = self._cli([
@@ -309,6 +382,14 @@ class QueueTests(unittest.TestCase):
             ], log=log)
             self.assertEqual(planned.returncode, 0, planned.stderr + planned.stdout)
             self.assertEqual(json.loads(plan.read_text())['focus']['targets'], targets)
+            invalid = root / 'invalid-focus.json'
+            invalid.write_text(json.dumps({first: ['tools/python@2']}), encoding='utf-8')
+            refused = self._cli([
+                'queue', '--action', 'plan', '--database', str(database), '--focus-file', str(invalid),
+                '--out', str(root / 'invalid-plan.json'),
+            ], log=log)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('task 2 is absent', refused.stderr)
             ran = self._cli([
                 'queue', '--action', 'execute', '--database', str(database), '--plan', str(plan),
                 '--ledger', str(ledger), '--opencode', str(write_fake(root)), '--out', str(root / 'staging'),
@@ -318,10 +399,12 @@ class QueueTests(unittest.TestCase):
             for entry in state['records'].values():
                 annotation = entry['annotation']
                 tags = {f"{item['dimension']}/{item['value_id']}" for item in annotation['facts'] if item.get('accepted')}
-                self.assertEqual(tags, set(targets[annotation['record_id']]))
+                expected = {'tools/python'} if annotation['record_id'] == first else {'requirements/authentication'}
+                self.assertEqual(tags, expected)
             for arguments in self._runs(log):
-                for tag in ('tools/python', 'requirements/authentication'):
+                for tag in ('tools/python@1, requirements/authentication@1', 'requirements/authentication'):
                     self.assertIn(f'TARGET_TAGS: {tag}', arguments[-1])
+                self.assertIn('@序号限定具体任务', arguments[-1])
                 self.assertIn('逐字复制每条记录的完整 record_id（32 位）', arguments[-1])
                 self.assertIn('quote 只复制一个字段值内连续的原句', arguments[-1])
 

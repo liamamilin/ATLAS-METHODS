@@ -152,8 +152,8 @@ def pack_records(items, target_batch, input_char_budget=INPUT_CHAR_BUDGET, outpu
 
 
 FAKE_GENERATION_QUOTE = '假例子：这段话不是任何一条真实记录的原文。'
-FOCUS_VERSION = 'tag-targets/v2'
-FOCUS_VERSIONS = ('tag-targets/v1', FOCUS_VERSION)
+FOCUS_VERSION = 'tag-targets/v3'
+FOCUS_VERSIONS = ('tag-targets/v1', 'tag-targets/v2', FOCUS_VERSION)
 FOCUS_GUIDANCE = (
     '只核对每条记录 TARGET_TAGS 里列出的标签。目标标签是待核对项。有支持才提候选，没有证据时 facts 留空。'
     '按任务逐项核对，引用保留材料类型、选择关系和条件。文件 ID、仓库状态、期望格式或工具能力不能证明已提供该材料。'
@@ -162,6 +162,10 @@ FOCUS_GUIDANCE = (
 FOCUS_COPY_GUIDANCE = (
     '逐字复制每条记录的完整 record_id（32 位）和 source_hash（64 位），空结果也返回该条。'
     'TASK、GOAL、APPLICABILITY、OUTPUTS、INPUTS 是分隔标题。quote 只复制一个字段值内连续的原句。\n'
+)
+FOCUS_TASK_GUIDANCE = (
+    '标签后的 @序号限定具体任务，使用该任务的字段值和 task_position。'
+    '同类标签在别的任务有证据时，当前任务仍要独立核对。\n'
 )
 
 
@@ -173,10 +177,21 @@ def focus_line(skill):
 def keep_focused_facts(skill, annotation):
     targets = skill.get('focus_targets')
     if targets:
-        annotation['facts'] = [
-            item for item in annotation['facts']
-            if item.get('support') == 'legacy_unverified' or f"{item['dimension']}/{item.get('value_id')}" in targets
-        ]
+        kept = []
+        for item in annotation['facts']:
+            tag = f"{item['dimension']}/{item.get('value_id')}"
+            scope = item.get('scope') or {}
+            at_task = scope.get('level') == 'task' and f"{tag}@{scope.get('task_position')}" in targets
+            if item.get('support') == 'legacy_unverified' or tag in targets or at_task:
+                kept.append(item)
+        annotation['facts'] = kept
+
+
+def versioned_focus_guidance(skills):
+    guidance = FOCUS_COPY_GUIDANCE if any(skill.get('focus_version') in FOCUS_VERSIONS[1:] for skill in skills) else ''
+    if any('@' in tag for skill in skills for tag in skill.get('focus_targets', ())):
+        guidance += FOCUS_TASK_GUIDANCE
+    return guidance
 
 
 def batch_generation_prompt(skills):
@@ -209,7 +224,7 @@ def batch_generation_prompt(skills):
         'task_position 只能是这段 quote 实际出现的任务序号。\n'
         + ROLE_GUIDANCE + '\n'
         + (FOCUS_GUIDANCE if any(skill.get('focus_targets') for skill in skills) else '')
-        + (FOCUS_COPY_GUIDANCE if any(skill.get('focus_version') == FOCUS_VERSION for skill in skills) else '')
+        + versioned_focus_guidance(skills)
         + ''.join(blocks)
     )
 
@@ -238,7 +253,7 @@ def batch_review_prompt(rows):
         + ROLE_GUIDANCE + axis_vocabulary_clause() + '\n'
         + ('对照 TARGET_TAGS 核对候选。目标本身不构成证据。材料对象、角色或作用域不符时拒绝。\n'
            if any(skill.get('focus_targets') for skill, _ in rows) else '')
-        + (FOCUS_COPY_GUIDANCE if any(skill.get('focus_version') == FOCUS_VERSION for skill, _ in rows) else '')
+        + versioned_focus_guidance([skill for skill, _ in rows])
         + ''.join(blocks)
     )
 
@@ -715,14 +730,21 @@ def parse_id_list(text):
 SELECTION_RULE = 'dev-quality-then-throughput/v1'
 
 
-def validate_focus(targets, ids):
+def validate_focus(targets, ids, *, version=FOCUS_VERSION, skills=None):
     known = {f'{dimension}/{value}' for dimension, values in value_catalog().items() for value in values}
     if not isinstance(targets, dict) or set(targets) != set(ids):
         raise SystemExit('focus file must map each selected record id to its requested tag IDs')
+    positions = {skill['id']: {str(task['position']) for task in skill.get('tasks') or ()} for skill in skills or ()}
     for record_id, tags in targets.items():
-        if (not isinstance(tags, list) or not tags or any(not isinstance(tag, str) or tag not in known for tag in tags)
+        if (not isinstance(tags, list) or not tags or any(not isinstance(tag, str) for tag in tags)
                 or len(tags) != len(set(tags))):
-            raise SystemExit(f'{record_id}: use a nonempty list of unique dimension/value_id tags from the catalogue vocabulary')
+            raise SystemExit(f'{record_id}: use a nonempty list of unique tag targets')
+        for tag in tags:
+            label, separator, position = tag.partition('@')
+            if label not in known or (separator and (version != FOCUS_VERSION or not re.fullmatch(r'[1-9][0-9]*', position))):
+                raise SystemExit(f'{record_id}: invalid focus target {tag!r}')
+            if separator and skills is not None and position not in positions[record_id]:
+                raise SystemExit(f'{record_id}: task {position} is absent from the catalogue evidence')
 
 
 def _packed_arm(arm_id, skills, batch_size, *, stage, population, scheduled, measurement):
@@ -827,7 +849,7 @@ def build_plan(skills, *, batch_sizes, control_ids, development_ids, holdout_ids
                benchmark, label_pack=None, focus_targets=None):
     ids = [skill['id'] for skill in skills]
     if focus_targets is not None:
-        validate_focus(focus_targets, ids)
+        validate_focus(focus_targets, ids, skills=skills)
         skills = [dict(skill, focus_targets=focus_targets[skill['id']]) for skill in skills]
     by_id = {skill['id']: skill for skill in skills}
     if benchmark:
@@ -979,13 +1001,16 @@ def load_plan(path):
         focus = payload['focus']
         if not isinstance(focus, dict) or focus.get('version') not in FOCUS_VERSIONS:
             raise SystemExit('unknown queue focus profile')
-        validate_focus(focus.get('targets'), payload['ids'])
+        validate_focus(focus.get('targets'), payload['ids'], version=focus['version'])
     _caps_or_reject(payload.get('caps') or {})
     return payload
 
 
 def validate_plan(plan, skills, ledger):
     by_id = {skill['id']: skill for skill in skills}
+    focus = plan.get('focus')
+    if focus:
+        validate_focus(focus['targets'], plan['ids'], version=focus['version'], skills=skills)
     mismatches = [
         row['id'] for row in plan.get('records') or []
         if row.get('source_hash') != source_digest(by_id[row['id']])
@@ -1124,6 +1149,7 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
     focus = plan.get('focus') or {}
     focus_targets = focus.get('targets')
     if focus_targets is not None:
+        validate_focus(focus_targets, plan['ids'], version=focus['version'], skills=skills)
         skills = [dict(skill, focus_targets=focus_targets[skill['id']], focus_version=focus['version']) for skill in skills]
     shared = global_writer_lock()
     out.mkdir(parents=True, exist_ok=True)

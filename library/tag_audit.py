@@ -21,9 +21,17 @@ INPUT_PATTERNS = {
     'repository': term_pattern('代码仓库|git 仓库|git repository|local repository|repository path|source repository'),
     'audio': term_pattern('音频文件|录音文件|音频路径|音频流|音频片段|audio file|audio path|audio chunks|wav|mp3|flac|m4a'),
 }
+OUTPUT_PATTERNS = {
+    'spreadsheet': SPREADSHEET_PATTERN,
+    'report': term_pattern('报告|report|reports'),
+    'configuration': term_pattern('配置文件|config file|configuration file'),
+    'document': term_pattern('文档文件|文档草稿|word 文档|docx'),
+    'code': term_pattern('源代码文件|源代码示例|完整代码|可运行代码|source code'),
+    'image': term_pattern('图像文件|图片文件|截图文件|image file|png file'),
+}
 
 
-def inspect_task_input_signals(database):
+def inspect_task_input_signals(database, *, task_signals=None):
     """Find candidate values appearing in aligned inputs and absent from the earlier evidence for that task."""
     skills, _ = load_catalog(database)
     signal_ids = defaultdict(set)
@@ -47,20 +55,36 @@ def inspect_task_input_signals(database):
                     found_new_input_text = True
                 inputs = '\n'.join(task['inputs']).casefold()
                 for value_id, pattern in INPUT_PATTERNS.items():
-                    if pattern.search(inputs) and not pattern.search(previous):
-                        signal_ids['input_kind', value_id].add(skill['id'])
+                    if not pattern.search(inputs):
+                        continue
+                    key = ('input_kind', value_id)
+                    if task_signals is not None:
+                        task_signals[key].add((skill['id'], task['position']))
+                    if not pattern.search(previous):
+                        signal_ids[key].add(skill['id'])
                         counts['signal_tasks_' + value_id] += 1
             if found_new_input_text:
                 counts['records_with_new_input_text'] += 1
     return signal_ids, counts, errors
 
 
-def write_pending(out, states, signal_ids, accepted_ids, snapshot, catalogue_as_of, input_errors=None):
+def write_pending(out, states, signal_ids, accepted_ids, snapshot, catalogue_as_of, input_errors=None, *,
+                  task_signals=None, accepted_tasks=None):
     input_errors = input_errors or {}
+    task_signals = task_signals or {}
+    accepted_tasks = accepted_tasks or {}
     missing = defaultdict(list)
-    for (dimension, value_id), ids in sorted(signal_ids.items()):
-        for record_id in ids - accepted_ids[dimension, value_id]:
-            missing[record_id].append({'dimension': dimension, 'value_id': value_id})
+    for key in sorted(signal_ids.keys() | task_signals.keys()):
+        dimension, value_id = key
+        pending_tasks = defaultdict(list)
+        for record_id, position in sorted(task_signals.get(key, set()) - accepted_tasks.get(key, set())):
+            pending_tasks[record_id].append(position)
+        uncovered = signal_ids.get(key, set()) - accepted_ids.get(key, set())
+        for record_id in uncovered | pending_tasks.keys():
+            signal = {'dimension': dimension, 'value_id': value_id}
+            if record_id in pending_tasks:
+                signal['task_positions'] = pending_tasks[record_id]
+            missing[record_id].append(signal)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(mode='w', encoding='utf-8', dir=out.parent, delete=False) as stream:
@@ -100,7 +124,9 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
                     annotations[annotation['record_id']] = annotation
 
     signal_ids = defaultdict(set)
+    task_signals = defaultdict(set)
     accepted_ids = defaultdict(set)
+    accepted_tasks = defaultdict(set)
     legacy_ids = defaultdict(set)
     record_states = {}
     review_statuses = Counter()
@@ -119,7 +145,12 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
             for item in annotation.get('facts', []):
                 dimension, value_id = item.get('dimension'), item.get('value_id')
                 if value_id and dimension in DIMENSIONS and satisfies(item, dimension, {value_id}, 'any'):
-                    tag_keys.add((dimension, value_id))
+                    key = (dimension, value_id)
+                    tag_keys.add(key)
+                    scope = item.get('scope') or {}
+                    position = scope.get('task_position')
+                    if scope.get('level') == 'task' and type(position) is int:
+                        accepted_tasks[key].add((record_id, position))
             for key in tag_keys:
                 accepted_ids[key].add(record_id)
             record_states[record_id] = 'annotation_with_value' if tag_keys else 'annotation_without_value'
@@ -134,20 +165,19 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
                 if quote_mentions('requirements', value_id, folded):
                     signal_ids['requirements', value_id].add(record_id)
         task_count = 0
-        for record_id, goal, when, outputs, tags in connection.execute(
-                'SELECT skill, goal, applicability, outputs, tags FROM catalog_tasks'):
+        for record_id, position, goal, when, outputs, tags in connection.execute(
+                'SELECT skill, position, goal, applicability, outputs, tags FROM catalog_tasks'):
             task_count += 1
             text = '\n'.join((goal, when, outputs)).casefold()
-            for key, pattern in ADDITIONAL_PATTERNS.items():
-                if pattern.search(text):
-                    signal_ids[key].add(record_id)
             goal_text = goal.casefold()
-            for value_id, pattern in TAG_PATTERNS['action'].items():
-                if pattern.search(goal_text):
-                    signal_ids['task_action', value_id].add(record_id)
-            for value_id in requirements:
-                if quote_mentions('requirements', value_id, text):
-                    signal_ids['requirements', value_id].add(record_id)
+            output_text = outputs.casefold()
+            matches = [key for key, pattern in ADDITIONAL_PATTERNS.items() if pattern.search(text)]
+            matches.extend(('task_action', key) for key, pattern in TAG_PATTERNS['action'].items() if pattern.search(goal_text))
+            matches.extend(('output_kind', key) for key, pattern in OUTPUT_PATTERNS.items() if pattern.search(output_text))
+            matches.extend(('requirements', key) for key in requirements if quote_mentions('requirements', key, text))
+            for key in matches:
+                signal_ids[key].add(record_id)
+                task_signals[key].add((record_id, position))
             task_tags = json.loads(tags)
             for kind in ('action', 'tool'):
                 if task_tags.get(kind):
@@ -155,7 +185,7 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
 
     states = Counter(record_states.values())
     signal_keys = [*ADDITIONAL_PATTERNS, *(('task_action', key) for key in TAG_PATTERNS['action']),
-                   *(('requirements', key) for key in requirements)]
+                   *(('requirements', key) for key in requirements), *(('output_kind', key) for key in OUTPUT_PATTERNS)]
     report = {
         'catalogue_as_of': meta.get('as_of'), 'snapshot': snapshot,
         'representatives': len(active), 'tasks': task_count,
@@ -174,14 +204,16 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
             {'dimension': dimension, 'value_id': value_id, 'label': value_label(dimension, value_id),
              'signal_records': len(signal_ids[dimension, value_id]),
              'accepted_value_records': len(accepted_ids[dimension, value_id]),
-             'signal_without_value': len(signal_ids[dimension, value_id] - accepted_ids[dimension, value_id])}
+             'signal_without_value': len(signal_ids[dimension, value_id] - accepted_ids[dimension, value_id]),
+             'tasks_with_signal': len(task_signals[dimension, value_id]),
+             'tasks_without_value': len(task_signals[dimension, value_id] - accepted_tasks[dimension, value_id])}
             for dimension, value_id in signal_keys
         ],
         'source_signal_scope': 'Literal candidates in summaries and tasks. Counts do not estimate recall or quality.',
     }
     input_errors = {}
     if task_inputs:
-        input_signals, counts, input_errors = inspect_task_input_signals(database)
+        input_signals, counts, input_errors = inspect_task_input_signals(database, task_signals=task_signals)
         report['task_input_signals'] = {
             'scope': 'Literal candidates in aligned SkillRecord task inputs outside the earlier supplied task evidence.',
             'records_aligned': counts['records_aligned'], 'records_with_errors': len(input_errors),
@@ -190,7 +222,9 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
             'values': [
                 {'value_id': value_id, 'tasks': counts['signal_tasks_' + value_id],
                  'records': len(input_signals['input_kind', value_id]),
-                 'records_without_accepted_value': len(input_signals['input_kind', value_id] - accepted_ids['input_kind', value_id])}
+                 'records_without_accepted_value': len(input_signals['input_kind', value_id] - accepted_ids['input_kind', value_id]),
+                 'candidate_input_tasks': len(task_signals['input_kind', value_id]),
+                 'candidate_input_tasks_without_value': len(task_signals['input_kind', value_id] - accepted_tasks['input_kind', value_id])}
                 for value_id in INPUT_PATTERNS
             ],
         }
@@ -198,7 +232,7 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
             signal_ids[key].update(record_ids)
     if pending_out is not None:
         report['pending_rows'] = write_pending(pending_out, record_states, signal_ids, accepted_ids, snapshot, meta.get('as_of'),
-                                               input_errors)
+                                               input_errors, task_signals=task_signals, accepted_tasks=accepted_tasks)
     return report
 
 
