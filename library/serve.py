@@ -231,12 +231,16 @@ def current_annotations():
         return None
 
 
+def has_completion_evidence(index):
+    return index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='completion_evidence'").fetchone() is not None
+
+
 def search_task_evidence(con, params):
     filters = [(value(params, dimension, 40), value(params, tag, 80))
                for dimension, tag in (('edim', 'evalue'), ('edim2', 'evalue2'))
                if value(params, dimension, 40) and value(params, tag, 80)]
     if not filters:
-        return {}, set()
+        return {}, set(), set()
     same_task = value(params, 'esame', 2) != '0'
     annotations = current_annotations() or []
     review_filters = [(dimension, [tag], None) for dimension, tag in filters]
@@ -247,16 +251,27 @@ def search_task_evidence(con, params):
         matched = match_evidence(index, annotations, filters, same_task)
         reviewed_tasks = match_evidence(None, annotations, filters, same_task)
         matched.update({record_id: reviewed_tasks.get(record_id) for record_id in reviewed})
-        return matched, reviewed
+        modelled = set()
+        if has_completion_evidence(index):
+            rejected = rejected_evidence(annotations)
+            for dimension, tag in filters:
+                rows = index.execute('''SELECT skill,task_position,dimension,value_id FROM completion_evidence
+                    WHERE dimension=? AND value_id=? AND model IS NOT NULL''', (dimension, tag))
+                for row in unrejected_evidence(rows, rejected):
+                    record_id = row['skill']
+                    if record_id in matched and (not same_task or row['task_position'] in (0, matched[record_id])):
+                        modelled.add(record_id)
+        return matched, reviewed, modelled
 
 
-def attach_task_evidence_matches(con, items, positions, reviewed):
+def attach_task_evidence_matches(con, items, positions, reviewed, modelled):
     page_positions = {item['id']: positions[item['id']] for item in items if positions.get(item['id']) is not None}
     tasks = {row['skill']: row for row in con.execute(
         'SELECT t.* FROM json_each(?) j JOIN catalog_tasks t ON t.skill = j.key AND t.position = j.value',
         (json.dumps(page_positions),))} if page_positions else {}
     for item in items:
-        item['tag_match_source'] = 'reviewed' if item['id'] in reviewed else 'rule_evidence'
+        tag_source = 'model_evidence' if item['id'] in modelled else 'rule_evidence'
+        item['tag_match_source'] = 'reviewed' if item['id'] in reviewed else tag_source
         task = tasks.get(item['id'])
         if task is not None:
             item['match'] = {'position': task['position'], 'goal': task['goal'], 'when': task['applicability'],
@@ -432,7 +447,7 @@ def get_skill(con, skill_id, requested_source):
                                          'FROM evidence WHERE skill = ? ORDER BY task_position, dimension, value_id',
                                          (skill['id'],))
                     provenance = {}
-                    if index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='completion_evidence'").fetchone():
+                    if has_completion_evidence(index):
                         provenance = {(entry['task_position'], entry['dimension'], entry['value_id']):
                                       {'model': entry['model'], 'raw_line': entry['raw_line']}
                                       for entry in index.execute('SELECT * FROM completion_evidence WHERE skill=?', (skill['id'],))}

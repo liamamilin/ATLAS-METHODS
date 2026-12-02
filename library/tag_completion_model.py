@@ -23,6 +23,8 @@ FINANCE = ('financial_calculation', 'tax_filing', 'bookkeeping', 'tax_rules_look
 SOFTWARE = ('configure_settings', 'configure_integration', 'invoke_api', 'build_software', 'build_project',
             'structure_design', 'git_workflow', 'configure_system', 'diagnose_fix', 'optimize_performance',
             'operate_commands', 'inspect_files', 'test', 'review', 'deploy', 'automate', 'model_analysis')
+AGENT_WORK = ('author_skill', 'compose_prompt', 'evaluate_agent', 'handoff_context', 'manage_context_window',
+              'agent_orchestration', 'retrieve_with_index', 'train_model', 'agent_design', 'compress_model', 'run_model_inference')
 CREATIVE = ('advertising_strategy', 'commercial_product_research', 'commercial_sales_planning', 'commercial_pricing',
             'commercial_review', 'research_market', 'market_operation', 'render_media', 'interface_interaction',
             'write', 'design', 'slides', 'minutes', 'manage_records', 'convert_formats', 'teach_practice',
@@ -73,7 +75,9 @@ def make_input(row, *, revisit=False):
     content = open_source(source)
     tasks = content.get('tasks') or []
     if tasks:
-        pos, field, excerpt = 1, 'goal', tasks[0]['goal'].strip()
+        position, task = next(((p, t) for p, t in enumerate(tasks, 1) if t['goal'].strip()
+                               and not PREPARATION_GOAL.search(t['goal'])), (1, tasks[0]))
+        pos, field, excerpt = position, 'goal', task['goal'].strip()
     else:
         pos, field, excerpt = 0, 'summary', (content.get('summary') or '').strip()
     if revisit:
@@ -102,6 +106,11 @@ def make_input(row, *, revisit=False):
 
 LOW_SIGNAL = re.compile(r'^(?:说明来源|检查是否有|向用户询问|询问用户|先询问|首先询问|'
                         r'ask (?:the )?(?:user|client)|confirm that a user|explain the limitation)', re.I)
+PREPARATION_GOAL = re.compile(
+    r'^(?:在[^。；，]{0,35}(?:之前|前)(?:先)?(?:收集|核实|确认|准备)|'
+    r'在开始(?:之前|前)(?:先)?(?:收集|确认|准备)|初步收集|先收集(?:所需|必要|关键)?(?:信息|材料)|'
+    r'before [^.;]{0,48},\s*(?:collect|gather|check|confirm)|gather (?:the )?(?:required|necessary) inputs|'
+    r'confirm (?:the )?(?:initial )?prerequisites)', re.I)
 
 
 def priority_options(category):
@@ -109,6 +118,8 @@ def priority_options(category):
         return LEGAL + FINANCE[:3] + COMMON
     if category == 'finance':
         return FINANCE + LEGAL[:6] + COMMON
+    if category == 'ai':
+        return AGENT_WORK + SOFTWARE + COMMON
     if category in ('code', 'operations', 'testing', 'security', 'ai', 'integration', 'engineering'):
         return SOFTWARE + COMMON
     if category == 'unfiled':
@@ -188,8 +199,9 @@ def invoke(db, model, phase, inputs, prompt, choices):
 
 
 def run_phase(db, phase, model, cohort, limit, batch_size):
-    generating = phase != 'check'
-    initial = {'generate': 'needs_model', 'retry-source': 'needs_source', 'check': 'model_candidate'}[phase]
+    generating = phase in ('generate', 'retry-source')
+    initial = {'generate': 'needs_model', 'retry-source': 'needs_source', 'check': 'model_candidate',
+               'blind-check': 'model_checked'}[phase]
     sql = 'SELECT id,source,result FROM work WHERE state=?'
     args = [initial]
     if cohort:
@@ -217,7 +229,7 @@ def run_phase(db, phase, model, cohort, limit, batch_size):
                                ('needs_raw' if phase == 'retry-source' else 'needs_source', row['id']))
         if not items:
             continue
-        prompt, choices = generate_prompt(items) if generating else check_prompt(items)
+        prompt, choices = check_prompt(items) if phase == 'check' else generate_prompt(items)
         with db:
             call, answers, error = invoke(db, model, phase, items, prompt, choices)
             if error:
@@ -230,16 +242,25 @@ def run_phase(db, phase, model, cohort, limit, batch_size):
                     # Preserve the record in its original state for a smaller retry.
                     continue
                 if generating:
-                    state = 'needs_source' if label == 'unknown' else 'model_candidate'
+                    if label == 'unknown':
+                        state = 'needs_raw' if phase == 'retry-source' else 'needs_source'
+                    else:
+                        state = 'model_candidate'
                     dimension = 'task_action' if item['position'] else 'kind'
                     item.update({'dimension': dimension, 'value': label, 'generation_call': call, 'model': model})
-                else:
-                    state = 'model_checked' if label == 'supported' else 'needs_source'
+                elif phase == 'check':
+                    if label == 'supported':
+                        state = 'model_checked'
+                    else:
+                        state = 'needs_raw' if item.get('prior_excerpts') else 'needs_source'
                     item['check_call'] = call
                     item['check_model'] = model
                     if state == 'model_checked':
                         item['facts'] = [[item['position'], item['dimension'], item['value'], item['field'], item['quote'], None]]
                         item['support'] = 'model'
+                else:
+                    state = 'blind_agreement' if label == item['value'] else 'label_conflict'
+                    item.update({'blind_call': call, 'blind_label': label, 'blind_model': model})
                 db.execute('UPDATE work SET state=?,result=? WHERE id=?',
                            (state, json.dumps(item, ensure_ascii=False), item['id']))
                 outcomes[state] = outcomes.get(state, 0) + 1

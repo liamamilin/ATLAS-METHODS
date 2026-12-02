@@ -256,7 +256,8 @@ function card(item) {
   const label = categories.get(item.category)?.label;
   link.append(element('span', item.topic ? label + ' · ' + item.topic : label, 'pill'));
   if (item.tag_match_source) {
-    link.append(element('span', item.tag_match_source === 'reviewed' ? '标签已审' : '标签线索 · 待复核', 'pill'));
+    const status = { reviewed: '标签已审', model_evidence: '模型辅助标签 · 待复核', rule_evidence: '标签线索 · 待复核' };
+    link.append(element('span', status[item.tag_match_source], 'pill'));
   }
   link.append(element('h3', item.title));
   if (item.match) {

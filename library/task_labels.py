@@ -23,7 +23,8 @@ TASK_ACTIONS = {
     'review_agreement': ('审查协议与条款',
         r'(?:审查|评估|审核|审阅|核对|识别)[^。；，：:]{0,20}(?:合同(?:条款|文本|草案|效力)?(?!终止|解除|到期)|协议(?:的条款|草案|文本)|条款的?(?:效力|有效性)|免责条款)'
         r'|\b(?:review|analy[sz]e|assess|evaluate)\b[^.;]{0,30}\b(?:agreement|contract|contractual clauses?|terms of service)\b'
-        r'|\b(?:vertrag|klauseln|vertragsklauseln|agb)\b[^.;]{0,30}\b(?:prüfen|analysieren|bewerten)\b'),
+        r'|\b(?:vertrag|klauseln?|vertragsklauseln?|agb(?:-klauseln?)?)\b[^.;]{0,36}\b(?:prüfen|analysieren|bewerten|einordnen|überprüfen|auf wirksamkeit prüfen)\b'
+        r'|\b(?:revisar|anali[sz]ar|avaliar)\b[^.;]{0,30}\b(?:contrato|cl[aá]usulas? contratua(?:is|les)|condi[cç][oõ]es gerais)\b'),
     'legal_research': ('查找法规与判例',
         r'(?:查询|查找|检索|定位|收集|核对|引用)[^。；，]{0,22}(?:判例|法条|法规条文|官方法规|司法解释|裁判文书|立法资料|法律规范|权威法源|官方条文)'
         r'|\b(?:research|find|retrieve|locate|search for|verify)\b[^.;]{0,26}\b(?:case law|legal sources|statutes?|precedents?|court decisions?)\b'
@@ -85,7 +86,9 @@ TASK_ACTIONS = {
         r'|\b(?:diagnose|troubleshoot|fix|debug|resolve)\b[^.;]{0,30}\b(?:failures?|errors?|issues?|incidents?|bugs?|problems?|conflicts?)\b'),
     'evaluate_options': ('评估与比较方案',
         r'(?:比较|评估|对比|权衡|选择|筛选)[^。；，]{0,22}(?:方案|策略|候选|替代项|适用路径|工具|服务商)(?!是否|性能)'
-        r'|\b(?:compare|evaluate|assess|choose|select|rank)\b[^.;]{0,28}\b(?:options?|alternatives?|candidates?|strategies|approaches|solutions?|providers?)\b'),
+        r'|\b(?:compare|evaluate|assess|choose|select|rank)\b[^.;]{0,28}\b(?:options?|alternatives?|candidates?|strategies|approaches|solutions?|providers?)\b'
+        r'|\b(?:alternativen|varianten|handlungsoptionen|lösungswege)\b[^.;]{0,30}\b(?:abwägen|vergleichen|prüfen|bewerten)\b'
+        r'|\b(?:comparar|evaluar|avaliar|seleccionar)\b[^.;]{0,25}\b(?:op[cç][oõ]es|opciones|alternativas|estrat[eé]gias|enfoques)\b'),
     'plan_work': ('制定执行计划',
         r'(?:制定|拟定|设计|编排|整理|制作|建立)[^。；，]{0,18}(?:行动计划|工作计划|排期|路线图|内容日历|实施方案|运行手册|执行清单)'
         r'|\b(?:draft|build|prepare|develop|create|design)\b[^.;]{0,30}\b(?:roadmap|work plan|action plan|content calendar|runbook|implementation plan)\b'),
@@ -254,6 +257,71 @@ TASK_ACTIONS = {
     'coding_conventions': ('应用编码规范',
         r'(?:应用|遵循|采用|统一)[^。；，]{0,20}(?:编码约定|编码规范|代码风格|代码质量约定)'
         r'|\b(?:apply|follow|enforce)\b[^.;]{0,22}\b(?:coding conventions|coding standards|code style|language style guide)\b'),
+    'author_skill': ('编写和维护 Agent Skill',
+        r'(?:编写|撰写|构建|创建|生成|修订|更新|打包|迭代)[^。；，]{0,27}(?<!调用)(?:agent\s*skill\b|(?:codex|claude)\s*skill\b|新\s*skill\b|已有\s*skill\b|skill\s*包|技能定义|技能文件)(?!\s*安装)'
+        r'|\b(?:author|write|create|build|package|update|validate)\b[^.;]{0,32}\b(?:new skill|agent skill|codex skill|claude skill|skill package|skill definition)\b(?!\s*安装)'),
+    'compose_prompt': ('编写和优化提示词',
+        r'(?:编写|撰写|构造|设计|创建|优化|改写|生成)[^。；，]{0,23}(?:提示词|系统提示|对话提示|提示模板|prompt\b)'
+        r'|\b(?:author|compose|write|create|design|refine|rewrite|optimi[sz]e)\b[^.;]{0,30}\b(?:system prompts?|prompt templates?|structured prompts?)\b'),
+    'evaluate_agent': ('评测模型或智能体',
+        r'(?:评测|测试|衡量|核验|验证)[^。；，]{0,18}(?:模型行为|智能体能力|智能体表现|模型质量|推理质量|协作表现)'
+        r'|(?:运行|建立|编写|设计)[^。；，]{0,24}(?:能力评测|回归评测|评测用例|智能体评测|模型评测)'
+        r'|\b(?:run|design|prepare|execute|build)\b[^.;]{0,33}\b(?:agent evaluation|model evaluation|eval harness|evaluation suites?|regression evals?)\b'),
+    'handoff_context': ('整理会话交接材料',
+        r'(?:生成|写下|编写|创建|保存|整理)[^。；，]{0,20}(?:会话交接|交接摘要|交接文档|会话\s*handoff|任务交接)'
+        r'|\b(?:create|write|prepare|save|produce)\b[^.;]{0,29}\b(?:handoff document|handover notes|conversation handoff|handoff summary)\b'),
+    'manage_context_window': ('管理编码与模型上下文',
+        r'(?:控制|管理|整理|压缩|减少|限制)[^。；，]{0,23}(?:上下文消耗|上下文窗口|上下文占用|上下文大小|上下文预算|token\s*消耗|读取.{0,8}输出.{0,8}开销)'
+        r'|(?:选择|规划|维持|设定|准备)[^。；，]{0,35}(?:上下文策略|上下文预算|上下文封装|上下文包)'
+        r'|\b(?:prepare|maintain|manage|compress|trim|reduce|choose)\b[^.;]{0,35}\b(?:context window|context budget|context pack|context consumption|token overhead)\b'),
+    'agent_orchestration': ('编排多智能体协作',
+        r'(?:协调|编排|组织|调度|分派)[^。；，]{0,24}(?:多个智能体|多智能体|多个代理|子代理|多角色独立分析|多个\s*agents?\b)'
+        r'|\b(?:coordinate|orchestrate|schedule|compose|spawn)\b[^.;]{0,30}\b(?:multiple agents|agent team|parallel agents|multi-agent workflow|subagents)\b'),
+    'retrieve_with_index': ('构建知识索引与检索',
+        r'(?:构建|创建|生成|建立|更新|索引|转换成)[^。；，]{0,28}(?:向量索引|知识索引|可检索索引|向量检索库|文档索引|搜索索引)'
+        r'|\b(?:build|create|implement|index|ingest|update)\b[^.;]{0,31}\b(?:retrieval index|search index|semantic index|retrieval-augmented generation|rag pipeline|document index)\b'),
+    'train_model': ('训练或微调模型',
+        r'(?:训练|微调|对齐|蒸馏)[^。；，]{0,24}(?:策略模型|分类模型|语言模型|目标模型|大模型|llm\b|模型参数)'
+        r'|\b(?:train|fine[- ]tune|distill|align)\b[^.;]{0,32}\b(?:policy model|language model|classifier|llm|model weights)\b'),
+    'write_recommendations': ('整理可执行建议',
+        r'(?:给出|提供|提出|形成|制定|编写|整理)[^。；，]{0,19}(?:改进建议|优化建议|可执行建议|实施建议|处理建议|决策建议|结构化建议)'
+        r'|\b(?:provide|produce|develop|prepare|deliver)\b[^.;]{0,33}\b(?:structured recommendations|actionable recommendations|implementation recommendations|improvement recommendations|prioritized recommendations)\b'
+        r'|\b(?:handlungsempfehlung|verbesserungsvorschläge|konkrete empfehlungen)\b[^.;]{0,33}\b(?:erstellen|formulieren|ausarbeiten|ableiten)\b'),
+    'compare_materials': ('比对材料与记录',
+        r'(?:对照|比对|核对|交叉核验)(?!所需|需要|前准备)[^。；，]{0,20}(?:文件记录|两个版本|原始记录|原始凭证|两份文件|材料与|发票与|规定与|账目与)'
+        r'|\b(?:compare|cross-check|reconcile|verify)\b[^.;]{0,31}\b(?:document versions?|source records?|invoices?|cross references?|source provisions?)\b'
+        r'|\b(?:unterlagen|belege|aktenstand|dokumentversionen|rechnungen)\b[^.;]{0,26}\b(?:abgleichen|gegenprüfen|vergleichen)\b'),
+    'draft_deliverable': ('起草可审阅材料',
+        r'^(?:按[^。；，]{0,14})?(?:起草|拟定|撰写)[^。；，]{0,27}(?:草案|初稿|声明|条文|文稿|文书|备忘|准则|公函|章程|决议|来信|信函|批复|通知|意见书|意见稿|答复|说明稿)'
+        r'|\b(?:draft|write|prepare|compose)\b[^.;]{0,35}\b(?:written statement|draft text|proposed wording|decision memo|draft response|statement for review|submission draft)\b'
+        r'|\b(?:schriftlichen entwurf|textbaustein|stellungnahme|kurzvermerk|aktenvermerk|ausformulierten text|vertragsentwurf|mandantenbrief)\b[^.;]{0,45}\b(?:erstellen|entwerfen|formulieren|ausarbeiten|verfassen)\b'),
+    'inspect_defined_scope': ('核查指定事项',
+        r'^(?:审查|核查|逐项审核|逐项核实|复查|核对)[^。；，]{0,22}(?:权利义务|要件|措施|证据|资格|争点|事实|行使条件|执行情况|工作结果|交易记录|用量|流程|审核决定|前提|限制|约束)'
+        r'|\b(?:voraussetzungen|einordnung|sachverhalt|wirksamkeit|anforderungen|rechtsfolgen|beschränkungen)\b[^.;]{0,38}\b(?:prüfen|sichten|überprüfen|verifizieren|gegenprüfen)\b'
+        r'|\b(?:verify|review|inspect|check)\b[^.;]{0,23}\b(?:case facts|legal conditions|stated limits|stated requirements|procedure status|implementation findings|documented constraints)\b'),
+    'compute_quantities': ('计算数值与指标',
+        r'(?:计算|求出|评估|估算|复核)[^。；，]{0,17}(?:计数|差值|变化率|比率|指标值|加权平均|实际数值|边际值|合计|持续时间|数值结果)'
+        r'|\b(?:compute|calculate|estimate|measure|quantify)\b[^.;]{0,27}\b(?:total|rate|ratio|difference|average|duration|change percentage|numeric value|metric)\b'
+        r'|\b(?:summe|kennzahl|betrag|aufwand|dauer|quote)\b[^.;]{0,26}\b(?:berechnen|ermitteln|quantifizieren|messen)\b'),
+    'migrate_system': ('迁移系统、数据或版本',
+        r'(?:迁移|转换|移植|升级)[^。；，]{0,24}(?:数据库|存量数据|数据结构|应用程序|项目|集群|系统|运行框架|并发模型)'
+        r'|\b(?:migrate|upgrade|port|move)\b[^.;]{0,23}\b(?:existing data|database|application|existing project|runtime|schema|infrastructure)\b'
+        r'|\b(?:planlamak|uygulamak)\b[^.;]{0,30}\bmigration\b|\bmigration\b[^.;]{0,35}\b(?:planlamak|uygulamak)\b'),
+    'compress_model': ('剪枝、量化或压缩模型',
+        r'(?:剪枝|量化|压缩)[^。；，]{0,20}(?:语言模型|模型权重|目标模型|大模型|llm\b)|对[^。；，]{0,22}(?:模型|llm\b)进行(?:剪枝|量化|压缩)'
+        r'|\b(?:compress|prune|quantize|quantise)\b[^.;]{0,24}\b(?:llm|model|model weights|language model|transformer)\b'),
+    'run_model_inference': ('运行模型推理',
+        r'(?:加载|准备|运行|启动|部署)[^。；，]{0,27}(?:gguf\s*模型|本地推理|模型推理|推理服务)'
+        r'|\b(?:run|start|launch|serve|load)\b[^.;]{0,28}\b(?:local model inference|inference server|local inference|gguf model)\b'),
+    'style_artifact': ('应用品牌视觉规范',
+        r'(?:应用|套用|遵循)[^。；，]{0,22}(?:品牌颜色|品牌配色|品牌视觉规范|品牌字体|品牌视觉样式)'
+        r'|\b(?:apply|use|follow)\b[^.;]{0,28}\b(?:brand colors?|brand colours?|brand typography|brand visual guidelines|brand styling)\b'),
+    'import_data': ('导入或批量加载数据',
+        r'(?:导入|批量加载|加载到)[^。；，]{0,22}(?:数据|文件|数据集|仓库|数据库|图存储)|将[^。；，]{0,19}(?:数据|文件|数据集)加载到'
+        r'|\b(?:import|load|bulk[- ]load|ingest)\b[^.;]{0,28}\b(?:dataset|data files?|rdf files?|records?)\b'),
+    'clarify_intent': ('澄清用户意图与需求',
+        r'(?:询问|提出)[^。；，]{0,15}(?:澄清问题|必答问题)|(?:澄清|确认|对齐)[^。；，]{0,18}(?:用户的?真实意图|用户意图|用户请求|业务需求|用户要求|关键问题)'
+        r'|\b(?:ask|raise)\b[^.;]{0,22}\bclarifying questions\b|\bclarify\b[^.;]{0,22}\b(?:user intent|user request|user requirements|the brief|unclear requirements)\b'),
 }
 
 ACTION_PATTERNS = {key: re.compile(pattern, re.I) for key, (_, pattern) in TASK_ACTIONS.items()}

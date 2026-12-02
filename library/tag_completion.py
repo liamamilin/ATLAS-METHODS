@@ -68,11 +68,11 @@ def open_ledger(path, *, create=False):
 
 
 @contextmanager
-def writer_lock(path):
+def writer_lock(path, *, wait=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_suffix('.writer.lock').open('a') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise SystemExit('A tag worker already owns this ledger') from exc
         yield
@@ -261,15 +261,21 @@ def source_stub_pass(database, db, cohort=None):
     return status(db)
 
 
-def rule_pass(database, db, cohort=None, limit=None, *, revisit=False):
+def rule_pass(database, db, cohort=None, limit=None, *, revisit=False, identifiers=None):
     """Re-evaluate pending records against the current task vocabulary and save evidence by scope."""
     require_catalogue(database, db)
-    states = "('pending','needs_model','needs_source','model_checked','rule_tagged')" if revisit else "('pending')"
+    states = (
+        "('pending','needs_model','needs_source','needs_raw','model_candidate','model_checked',"
+        "'rule_tagged','blind_agreement','label_conflict')" if revisit else "('pending')"
+    )
     sql = f'SELECT id,source,state FROM work WHERE state IN {states}'
     params = []
     if cohort:
         sql += ' AND cohort=?'
         params.append(cohort)
+    if identifiers:
+        sql += ' AND id IN (SELECT value FROM json_each(?))'
+        params.append(json.dumps(identifiers))
     sql += " ORDER BY cohort='kind_only',id"
     if limit is not None:
         sql += ' LIMIT ?'
@@ -311,7 +317,7 @@ def accept_decisions(database, db, path):
     with db:
         for decision in json.loads(path.read_text()):
             row = db.execute('SELECT source,state,result FROM work WHERE id=?', (decision['id'],)).fetchone()
-            if row and row['state'] not in ('model_checked', 'manual_bound', 'needs_source'):
+            if row and row['state'] not in ('model_checked', 'blind_agreement', 'label_conflict', 'manual_bound', 'needs_source'):
                 raise ValueError(f"No checked model candidate for {decision['id']}")
             if not row or not row['result']:
                 raise ValueError(f"No result for {decision['id']}")
@@ -469,7 +475,7 @@ def dispatch(args, parser):
         return prepare(args.database, args.evidence or args.database.with_name(FILENAME), args.ledger, args.annotations)
     with closing(open_ledger(args.ledger)) as db:
         if args.command == 'rules':
-            return rule_pass(args.database, db, args.cohort, args.limit, revisit=args.revisit)
+            return rule_pass(args.database, db, args.cohort, args.limit, revisit=args.revisit, identifiers=args.ids)
         if args.command == 'fixtures':
             return fixture_pass(args.database, db)
         if args.command == 'source-stubs':
@@ -486,13 +492,13 @@ def dispatch(args, parser):
             if not args.out:
                 parser.error('preview requires --out')
             return build_preview(args.database, args.evidence or args.database.with_name(FILENAME), db, args.out)
-        if args.command in ('generate', 'retry-source', 'check'):
+        if args.command in ('generate', 'retry-source', 'check', 'blind-check'):
             from tag_completion_model import CHECK_MODEL, MODEL, run_phase
 
             if not 1 <= args.batch_size <= 48:
                 parser.error('--batch-size must be between 1 and 48')
             require_catalogue(args.database, db)
-            run_phase(db, args.command, CHECK_MODEL if args.command == 'check' else MODEL,
+            run_phase(db, args.command, CHECK_MODEL if args.command in ('check', 'blind-check') else MODEL,
                       args.cohort, args.limit, args.batch_size)
         return status(db)
 
@@ -500,22 +506,25 @@ def dispatch(args, parser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('prepare', 'status', 'rules', 'fixtures', 'source-stubs', 'preview',
-                                           'generate', 'retry-source', 'check', 'accept-decisions', 'direct-decisions'))
+                                           'generate', 'retry-source', 'check', 'blind-check',
+                                           'accept-decisions', 'direct-decisions'))
     parser.add_argument('--database', type=Path, default=DEFAULT_DATABASE)
     parser.add_argument('--evidence', type=Path)
     parser.add_argument('--ledger', type=Path, default=DEFAULT_WORK)
     parser.add_argument('--annotations', type=Path, default=DEFAULT_ANNOTATIONS)
     parser.add_argument('--cohort', choices=('none', 'kind_only'))
     parser.add_argument('--limit', type=int)
+    parser.add_argument('--ids', nargs='+')
     parser.add_argument('--out', type=Path)
     parser.add_argument('--decisions', type=Path)
     parser.add_argument('--batch-size', type=int, default=24)
     parser.add_argument('--revisit', action='store_true')
+    parser.add_argument('--wait-lock', action='store_true')
     args = parser.parse_args()
     if args.command in ('status', 'preview'):
         result = dispatch(args, parser)
     else:
-        with writer_lock(args.ledger):
+        with writer_lock(args.ledger, wait=args.wait_lock):
             result = dispatch(args, parser)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

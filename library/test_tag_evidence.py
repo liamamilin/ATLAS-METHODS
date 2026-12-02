@@ -45,6 +45,13 @@ class TagEvidenceTests(unittest.TestCase):
         supplied = task_evidence({'goal': '', 'applicability': '', 'outputs': '["Prüfmatrix oder Checkliste"]'})
         self.assertEqual({row[4] for row in supplied}, {'alternative'})
 
+    def test_new_scenarios_and_confirmation_stay_on_their_task(self):
+        found = clues('在获得用户明确批准后提交材料', '向该地法院提交申请之前')
+        self.assertEqual(found['scenario', 'before_court_filing'][0], 'applicability')
+        self.assertEqual(found['requirements', 'human_confirmation'][0], 'goal')
+        self.assertNotIn(('scenario', 'before_court_filing'), clues(when='提交代码之前'))
+        self.assertNotIn(('tools', 'cursor'), clues('使用 cursor 读取数据库结果'))
+
     def test_terms_need_the_relevant_action_or_tool(self):
         self.assertNotIn(('task_action', 'ci'), clues('创建并运行 Qwik City 项目'))
         self.assertNotIn(('task_action', 'analyze'), clues('从接口获取搜索分析数据'))
@@ -101,6 +108,9 @@ class TagEvidenceTests(unittest.TestCase):
         self.assertNotIn(('task_action', 'bookkeeping'), clues('从输入的银行对账单计算税表关键行次'))
         self.assertNotIn(('task_action', 'invoke_api'), clues('在调用 workflow API 方法前了解可用资源'))
         self.assertIn(('task_action', 'convert_formats'), clues('在指定输入和输出路径之间转换图像格式'))
+        self.assertNotIn(('task_action', 'author_skill'), clues('更新所有 Agent Skill 安装'))
+        self.assertNotIn(('task_action', 'author_skill'), clues('用 update 保持 CLI 与所有 coding-agent skill 安装为最新'))
+        self.assertNotIn(('task_action', 'compare_materials'), clues('并收集核对所需材料与证据'))
         self.assertEqual(clues('处理收到的新请求', steps=['查找适用判例。'])['task_action', 'legal_research'],
                          ('steps', '查找适用判例'))
 

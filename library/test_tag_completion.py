@@ -3,9 +3,10 @@ import sqlite3
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tag_completion import catalogue_coverage, explicit_reference, explicit_stub, file_sha256, open_ledger, writer_lock
-from tag_completion_model import generate_prompt, schema_for
+from tag_completion_model import generate_prompt, make_input, schema_for
 from task_labels import fixture_path
 
 
@@ -55,6 +56,17 @@ class TagCompletionTests(unittest.TestCase):
         schema = schema_for(inputs, choices)
         self.assertEqual(schema['required'], ['1', '2'])
         self.assertFalse(schema['additionalProperties'])
+
+    def test_model_input_prefers_the_first_substantive_task(self):
+        import json
+
+        row = {'id':'x', 'source':json.dumps({'title':'Draft and file', 'category':'legal', 'record_sha256':'digest'})}
+        record = {'tasks':[{'goal':'Before filing, gather the required documents.'},
+                           {'goal':'Draft a formal application using the supplied facts.'}]}
+        with patch('tag_completion_model.open_source', return_value=record):
+            evidence = make_input(row)
+        self.assertEqual(evidence['position'], 2)
+        self.assertEqual(evidence['quote'], record['tasks'][1]['goal'])
 
     def test_ledger_open_and_lock_keep_existing_work(self):
         with tempfile.TemporaryDirectory() as staging:

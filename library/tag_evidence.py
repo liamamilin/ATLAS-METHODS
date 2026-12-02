@@ -56,14 +56,14 @@ OUTPUT_TERMS = {
     'image': '图像文件|图片文件|截图文件|生成的图片|生成的图像|png|jpeg|jpg|webp|image file|screenshot',
     'audio': '音频文件|wav|mp3|flac|m4a|audio file',
     'video': '视频文件|生成的视频|mp4|webm|video file',
-    'configuration': '配置文件|config file|configuration file|dockerfile|compose.yaml',
+    'configuration': '配置文件|生成的配置|已更新的配置|config file|configuration file|generated configurations|updated configuration|dockerfile|compose.yaml',
     'decision_or_plan': '实施计划|项目计划|迁移计划|发布计划|测试计划|行动计划|决策记录|诉讼策略|争议处置方案|申报路线图|可执行路线图|implementation plan|project plan|test plan|decision record|litigation strategy',
     'agreement_draft': '合同文本|合同条款草案|协议文本|协议草稿|协议草案|合同模板|担保协议文本|期权协议草案|vendor agreement template|agreement draft|contract draft|settlement agreement draft|vollständiger vertrag|vertragsfassung|vertragsentwurf|vereinbarungsentwurf|reusable vendor agreement template|minuta de contrato',
     'filing_draft': '诉状草稿|书面起诉状|起诉书|答辩状|抗辩书|上诉状|异议书|代理词|申请书草稿|判决书草案|court filing draft|draft pleading|pleading template|schriftsatz mit bestimmtem antrag|klageschrift|klageerwiderung|widerspruchsschreiben|motivo de apelación|petição inicial',
-    'assessment_findings': '核查结论|核查结果|审查成果|审查报告|审查结论|审查产物|评审结论|合规结论|审计发现|风险评级|检查结果清单|prüfungsergebnis|prüfprodukt|prüfergebnis|review findings|audit findings|assessment findings',
-    'assessment_matrix': '审查矩阵|案件矩阵|构成要件矩阵|要件矩阵|举证矩阵|事实矩阵|风险矩阵|合规矩阵|争点矩阵|prüfmatrix|tatbestandsmatrix|tatsachenmatrix|anspruchsmatrix|fallbezogene matrix|risk matrix|assessment matrix|evidence matrix|matriz de riesgos|matriz de riscos|matriz de análisis',
+    'assessment_findings': '核查结论|核查结果|审查成果|审查报告|审查结论|审查产物|评审结论|合规结论|审计发现|风险评级|检查结果清单|prüfungsergebnis|prüfprodukt|prüfergebnis|klauselampel|risikoampel|review findings|audit findings|assessment findings',
+    'assessment_matrix': '审查矩阵|案件矩阵|构成要件矩阵|要件矩阵|举证矩阵|事实矩阵|风险矩阵|合规矩阵|争点矩阵|prüfmatrix|tatbestandsmatrix|tatsachenmatrix|anspruchsmatrix|fallbezogene matrix|belegmatrix|risikomatrix|risk matrix|assessment matrix|evidence matrix|matriz de riesgos|matriz de riscos|matriz de análisis',
     'checklist': '核查清单|检查清单|提交清单|申请材料清单|验收清单|核验清单|备查清单|准备清单|审查清单|prüfcheckliste|checkliste|review checklist|filing checklist|validation checklist|checklist|lista de verificación|lista de verificação',
-    'tax_computation': '应纳税额|应纳税所得额|预扣税额|预提税额|缴费金额|税款计算|预缴金额|salary tax|taxable salary|taxable income|tax due|tax computation|tax amount|steuerbetrag|steuerberechnung|impuesto calculado|cálculo del impuesto',
+    'tax_computation': '应纳税额|应纳税所得额|预扣税额|预提税额|缴费金额|税款计算|预缴金额|雇员缴费金额|雇主缴费总额|salary tax|taxable salary|taxable income|tax due|tax computation|tax amount|withheld tax amount|employer contribution amount|employee contribution total|steuerbetrag|steuerberechnung|impuesto calculado|cálculo del impuesto',
     'implementation_artifact': '已编译的|编译所得|可执行二进制|安装包|编译产物|wasm 文件|compiled binary|compiled artifact|compiled module|distribution package',
     'scope_determination': '适用性判断|是否适用的结论|合规性判断|身份认定结论|会计分类结论|税务处理意见|applicability determination|eligibility determination|residency analysis|tax treatment determination|zuständigkeitsentscheidung|verfassungswidrig oder verfassungsgemäß|anwendbarkeitsprüfung',
     'follow_up_recommendations': '后续行动建议|后续开示建议|优先行动项|下一步行动|行动优先级|整改措施清单|可执行步骤与建议|prioritized action items|recommended next steps|actionable recommendations|implementation recommendations|handlungs­empfehlung|handlungsempfehlung|konkrete nächste schritte|recomendaciones prioritarias',
@@ -73,6 +73,16 @@ OUTPUT_TERMS = {
     'technical_design': '技术设计方案|界面设计方案|设计规格|架构设计图|自动化架构|系统上下文图|表结构设计|数据模型图|接口契约|technical design specification|design specification|architecture diagram|automation architecture|system context map|database schema design',
     'requirements_brief': '需求说明|产品需求文档|用户故事|验收标准清单|需求摘要|范围与非目标|clarified brief|decision boundaries|product requirements document|user stories with acceptance criteria|requirements brief',
     'edited_copy': '改写文本|重写文本|简化重讲文本|润色稿|审定文案|已编辑副本|变更摘要|shortened response|revised text|rewritten copy|edited copy|change summary|simplified version',
+    'clause_revision': '条款修订稿|条款替代文本|合同红线版|红线修订|条款替代措辞|合同条款对照|ersatzformulierung|änderungsfassung|vertragsredline|redline|contract revisions|replacement clauses|revised contract wording',
+    'negotiation_position': '谈判立场|谈判底线|谈判备选方案|和解条件区间|verhandlungsposition|verhandlungsstrategie|negotiation position|settlement range|negotiation alternatives',
+    'legal_reasoning': '法律论证摘要|简明法律理由|审查理由|可提交的法律论证|gerichtsfeste kurzbegründung|rechtliche begründung|kurzbegründung|legal reasoning summary|reasoned legal position',
+    'validation_result': '验证结果|校验结果|测试验收结果|通过或失败的判定|测试执行结果|validation results|verification results|test outcome|completed test results|validierungsergebnis',
+    'structured_minutes': '会议纪要|董事会纪要|股东会纪要|表决记录|会议记录|besprechungsprotokoll|sitzungsprotokoll|会议决议记录|meeting minutes|board minutes|voting record',
+    'open_questions': '需确认事项清单|待确认问题清单|待补查问题|未解决问题清单|offene punkte|offene fragen|open questions list|unresolved issues list|points to verify',
+    'inventory_list': '资料清单|材料清单|组件清单|资源清单|内容清单|假设清单|启动清单|候选清单|问题清单|证据清单|变更清单|变量列表|链接列表|条目列表|项目列表|附件列表|页面清单|页面列表|项目清单|地址清单|文件清单|结果列表|目录清单|维护清单|记录清单|附件目录|anlagenverzeichnis|quellenverzeichnis|dokumentenverzeichnis|tabellarisches verzeichnis|inventory list|list of records|list of files|list of links|asset inventory|component inventory|item inventory',
+    'brief_or_memo': '备忘录|简报|简要陈述|决策备忘|摘要说明|briefing note|written brief|memo|aktenvermerk|kurzvermerk|research brief|decision brief|case brief',
+    'comparison_table': '对照表|比较表|映射表|对比矩阵|比较矩阵|步骤映射|comparison table|mapping table|comparison matrix|vergleichstabelle|zuordnungstabelle',
+    'diagram': '架构示意图|流程图|关系图|网络拓扑图|交互流程图|diagram file|flow diagram|data flow diagram|sequence diagram|mermaid diagram|plantuml diagram|flussdiagramm',
 }
 ARTIFACTS = {
     'input_kind': {**{key: term_pattern(terms.casefold()) for key, terms in INPUT_TERMS.items()},
@@ -88,7 +98,10 @@ INPUT_EXCLUSIONS = {
 }
 OUTPUT_EXCLUSIONS = {'document': re.compile(r'文档(?:链接|入口|位置)|按文档所述|interactive api documentation at', re.I),
                      'filing_draft': re.compile(r'起诉书(?:期限|送达日期|名称|编号)|答辩状(?:期限|提交日期)|自动检索的', re.I),
-                     'checklist': re.compile(r'(?:核查|检查|提交|审查|办理)清单的?(?:模板位置|链接)|checklist (?:link|url|location)', re.I)}
+                     'checklist': re.compile(r'(?:核查|检查|提交|审查|办理)清单的?(?:模板位置|链接)|checklist (?:link|url|location)', re.I),
+                     'inventory_list': re.compile(r'(?:清单|列表)(?:的)?(?:链接|路径|下载地址)|list (?:link|location|url)', re.I),
+                     'brief_or_memo': re.compile(r'(?:备忘录|简报)的?(?:链接|路径|下载地址)|(?:memo|brief) (?:link|level|location|url)', re.I),
+                     'structured_minutes': re.compile(r'会议记录的?(?:采集权限|录音设置)|meeting minutes (?:url|link|location)', re.I)}
 ACTION_EXPLICIT = {key: re.compile(pattern, re.I) for key, pattern in {
     'test': r'(?:编写|撰写|生成|新增|补充|设计|实现)[^，。；]{0,24}(?:测试|用例)(?!报告|结果|总结|清单|统计)|\b(?:write|create|generate|add|implement)\b[^.;]{0,32}\btests?\b(?!\s+(?:report|results?|summary|statistics))',
     'ci': r'(?:配置|设置|搭建|创建|设计|接入)[^，。；]{0,18}(?:(?<![a-z0-9])ci(?![a-z0-9])|持续集成|自动化测试流水线)|\b(?:set up|configure|create|generate|build)\b[^.;]{0,28}\bci\b',
@@ -116,7 +129,42 @@ MORE_TOOLS = {
     'feishu': ('飞书', '飞书|lark developer'),
     'gdrive': ('Google Drive', 'google drive|谷歌云端硬盘'),
     'microsoft_word': ('Microsoft Word', 'microsoft word|ms word'),
+    'claude_code': ('Claude Code', 'claude code'),
+    'codex': ('Codex', 'codex|codex cli'),
+    'opencode': ('OpenCode', 'opencode'),
+    'cursor': ('Cursor', 'cursor editor|cursor ide|cursor agent|cursor rules|cursor project|cursor rules file'),
+    'gmail': ('Gmail', 'gmail'),
+    'google_calendar': ('Google Calendar', 'google calendar|谷歌日历'),
+    'remotion': ('Remotion', 'remotion'),
+    'rust': ('Rust', 'rust'),
+    'kotlin': ('Kotlin', 'kotlin'),
 }
+SCENARIOS = {
+    'case_intake': ('受理新事项时',
+        r'在(?:准备|开始|首次)?(?:受理|接收|接手)(?:新)?(?:委托|案件|客户事项)(?:之前|时|后)|新委托.{0,8}(?:入档|初筛)|\b(?:at intake|new matter intake|on receiving a new case|mandatsannahme|erstaufnahme)\b'),
+    'before_court_filing': ('向法院或机构递交前',
+        r'向.{0,16}(?:法院|主管机关|行政机关)(?:提交|递交)[^。；，]{0,20}(?:之前|前)|(?:提交|递交)(?:诉状|起诉书|异议书|申报材料)前|\b(?:before filing (?:a claim|an appeal|a tax return)|before submitting to the court|vor klageerhebung|vor einreichung (?:der klage|des antrags))\b'),
+    'contract_negotiation': ('合同谈判或签订阶段',
+        r'(?:合同|协议)(?:拟定|签订|签署|谈判|协商)(?:前|期间|阶段|时)|(?:谈判|签署|签订)(?:合约|合同|协议)(?:前|时)|\b(?:during contract negotiations?|before signing (?:an agreement|a contract)|vertragsverhandlungen|vor vertragsabschluss)\b'),
+    'dispute_and_appeal': ('有争议或需要救济时',
+        r'(?:发生|出现|处理|面临)(?:具体)?(?:争议|诉讼|行政申诉)|收到(?:起诉状|行政决定|裁定|异议通知)(?:时|后)|需要(?:申诉|提起诉讼|上诉|行政复议)|\b(?:when disputing|when facing a claim|after receiving (?:a complaint|an administrative decision)|wenn ein widerspruch|bei streitigkeiten)\b'),
+    'tax_reference_check': ('查询税率与申报规则时',
+        r'(?:需要|当用户|在).{0,18}(?:查询|了解|核实|确认|查阅).{0,22}(?:税率|税制|申报期限|税务规则)|\b(?:when seeking|when looking up|when checking)\b[^.;]{0,42}\b(?:tax rates?|tax rules|tax overview|tax year|withholding rates?|filing obligations?)\b'),
+    'financial_close': ('期末结账阶段',
+        r'(?:月末|月结|年末|年结|财年末|期末)(?:结账|对账|汇总|关账|封账)|在关账前|\b(?:month-end close|year-end close|period-end close|monatsschluss|jahresabschlussprüfung)\b'),
+    'after_change': ('变更、修复或升级后',
+        r'(?:升级|改版|发布|变更|迁移|修复|版本更新)(?:完成)?后(?:的|进行|需要|先|再次|重新|核验|复查|回归|观察)|\b(?:after deployment|after a change|after an upgrade|after migration|after applying a fix|after upgrading)\b'),
+    'first_setup': ('首次配置或接入时',
+        r'首次(?:安装|部署|配置|接入|连接|初始化)(?:前|时|后)?|第一次(?:启用|接入|配置|安装)|\b(?:on first setup|during initial setup|initial configuration|first installation|when connecting for the first time)\b'),
+    'performance_issue': ('出现性能问题时',
+        r'(?:出现|遇到|遇见)(?:明显|严重)?(?:性能回退|性能退化|运行缓慢|延迟升高|延迟飙升|内存异常)|(?:定位|评估|验证)(?:性能回退|性能退化)|\b(?:when performance degrades|performance regression|high latency symptoms|slow response times)\b'),
+}
+EXTRA_REQUIREMENTS = {
+    'human_confirmation': ('需要明确确认',
+        r'(?:须|必须|需要)(?:先)?(?:取得|获取|得到)(?:用户|负责人|人工)(?:明确)?(?:确认|批准|授权)|经(?:用户|人工|负责人)(?:明确)?(?:确认|批准|授权)后|在获得(?:用户|人工|负责人)(?:明确)?(?:确认|批准|授权)后|\b(?:after explicit approval|once the user confirms|requires explicit approval|only after human approval|only with user approval)\b'),
+}
+SCENARIO_PATTERNS = {key: re.compile(source, re.I) for key, (_, source) in SCENARIOS.items()}
+EXTRA_REQUIREMENT_PATTERNS = {key: re.compile(source, re.I) for key, (_, source) in EXTRA_REQUIREMENTS.items()}
 EVIDENCE_TOOL_PATTERNS = {**TAG_PATTERNS['tool'], **{key: term_pattern(aliases) for key, (_, aliases) in MORE_TOOLS.items()}}
 EVIDENCE_TOOLS = {**TOOL_TAGS, **MORE_TOOLS}
 TOOL_EXCLUSIONS = {
@@ -154,6 +202,8 @@ def evidence_values():
               for dimension, tags in value_catalog().items()}
     values['task_action'].update({key: label for key, (label, _) in TASK_ACTIONS.items()})
     values['tools'].update({key: label for key, (label, _) in MORE_TOOLS.items()})
+    values['scenario'].update({key: label for key, (label, _) in SCENARIOS.items()})
+    values['requirements'].update({key: label for key, (label, _) in EXTRA_REQUIREMENTS.items()})
     values['kind']['test_fixture'] = '测试样本'
     values['kind']['capability_overview'] = '能力说明'
     values['kind']['security_evaluation'] = '安全评估材料'
@@ -168,6 +218,11 @@ def evidence_values():
         'missing_materials': '待补材料清单', 'written_reply': '书面答复或通知',
         'connection_status': '集成连接状态', 'technical_design': '技术设计与接口规格',
         'requirements_brief': '需求说明与验收要求', 'edited_copy': '改写或编辑文稿',
+        'clause_revision': '条款或文本修订对照', 'negotiation_position': '谈判立场与条件',
+        'legal_reasoning': '审查或法律论证', 'validation_result': '验证或测试结果',
+        'structured_minutes': '会议纪要或表决记录', 'open_questions': '待核对问题清单',
+        'inventory_list': '结构化条目清单', 'brief_or_memo': '简报或备忘录',
+        'comparison_table': '对照或映射表', 'diagram': '关系或流程图',
     })
     return values
 
@@ -236,6 +291,9 @@ def task_evidence(task):
     for clause in CLAUSE_BREAK.split(when):
         if NEGATION.search(clause):
             continue
+        for label, pattern in SCENARIO_PATTERNS.items():
+            if pattern.search(clause):
+                add('scenario', label, 'applicability', clause.strip(), 'conditional')
         for (dimension, label), pattern in ADDITIONAL_PATTERNS.items():
             if dimension == 'scenario' and pattern.search(clause.casefold()):
                 add(dimension, label, 'applicability', clause.strip(), 'conditional')
@@ -244,6 +302,9 @@ def task_evidence(task):
             for label in ('authentication', 'network', 'permission'):
                 if quote_mentions('requirements', label, text):
                     add('requirements', label, field, text)
+            for label, pattern in EXTRA_REQUIREMENT_PATTERNS.items():
+                if pattern.search(text):
+                    add('requirements', label, field, text, 'conditional')
         for quote, role in file_overwrite_evidence(text):
             add('side_effects', 'file_overwrite', field, quote, role)
     return rows.values()
