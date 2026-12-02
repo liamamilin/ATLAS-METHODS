@@ -89,9 +89,11 @@ ADDITIONAL_TERMS = {
     'side_effects': {
         'file_overwrite': ('覆盖文件', '覆盖已有文件|覆盖已有输出文件|覆盖现有文件|覆盖原文件|覆盖同名文件|覆盖输入文件|overwrite existing file|overwrite the original file'),
         'data_deletion': ('删除数据', '永久删除|删除现有数据|清空数据库|permanently delete|delete existing data'),
-        'external_publication': ('公开发布', '发布到公开|公开发布|公开可见|publish publicly|make publicly visible'),
+        'external_publication': ('公开发布', '发布到公开|公开发布|公开可见|并公开仓库|将仓库公开'
+                                 '|publish publicly|make publicly visible|make the repository public'),
         'network_transfer': ('向外部服务传输', '上传到第三方|发送至外部服务|上传至外部服务|upload to a third-party|send to an external service'),
-        'billable_operation': ('产生费用', '产生费用|产生额外费用|产生额外成本|incur costs|incur charges|billable operation'),
+        'billable_operation': ('产生费用', '产生费用|产生额外费用|产生额外成本|提交一次付费的|提交付费请求'
+                               '|执行付费操作|该操作会计费|incur costs|incur charges|incur a fee|billable operation'),
     },
 }
 ADDITIONAL_PATTERNS = {
@@ -112,6 +114,7 @@ EFFECT_PREFIX = re.compile(
 EFFECT_CONDITION = re.compile(r'除非|仅当|只有|(?:如|若|当)[^。，、；]{0,32}(?:选择|明确|要求|允许)|\bunless\b|\bonly if\b', re.IGNORECASE)
 EFFECT_OUTCOME = re.compile(r'结果|会|将|直接|自动|原地|就|will\s+|does\s+', re.IGNORECASE)
 FILE_OVERWRITE_PATTERN = re.compile(ADDITIONAL_PATTERNS['side_effects', 'file_overwrite'].pattern, re.IGNORECASE)
+NO_CHARGE_PREFIX = re.compile(r'(?:不|不会|未|未曾|无需|does not\s+|will not\s+|not\s+)$', re.IGNORECASE)
 RELEASE_EXCLUSION = re.compile(r'(?:不应|不得|不要|禁止|不允许|避免|不是|不适用)(?:在|于)?\s*$', re.IGNORECASE)
 RELEASE_EXCLUSION_AFTER = re.compile(r'^\s*(?:无需|不用|不得|不需要|不适用|不应)')
 EXCEL_FORMAT_TAIL = r'(?!\s*(?:[/／、]|文件|格式|表格|数据|工作簿|files?\b|formats?\b|workbooks?\b|data\b|spreadsheets?\b))'
@@ -1102,6 +1105,8 @@ def quote_mentions(dimension, value_id, quote):
         return bool(SPREADSHEET_PATTERN.search(folded))
     pattern = ADDITIONAL_PATTERNS.get((dimension, value_id))
     if pattern is not None:
+        if (dimension, value_id) == ('side_effects', 'billable_operation'):
+            return any(not NO_CHARGE_PREFIX.search(folded[:match.start()]) for match in pattern.finditer(folded))
         return bool(pattern.search(folded))
     if dimension == 'requirements':
         return any(condition_phrase_matches(value_id, alias, folded) for alias in value_aliases(dimension, value_id))

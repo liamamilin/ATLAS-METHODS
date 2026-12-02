@@ -463,6 +463,15 @@ class ClosedLoopTests(unittest.TestCase):
             self.assertFalse(quote_mentions('requirements', value, phrase), phrase)
             self.assertFalse(any(item['accepted'] for item in parse_conditions(phrase)), phrase)
 
+    def test_risk_evidence_distinguishes_paid_requests_from_free_checks(self):
+        from enrichment import program_evidence
+        checks = ['完成不产生费用的模型参考检查', '提交一次付费的生成请求', '经批准后清理并公开仓库']
+        skill = {'summary': '', 'tasks': [{'position': index, 'goal': text} for index, text in enumerate(checks, 1)]}
+        self.assertFalse(program_evidence(skill, 'side_effects', 'billable_operation', checks[0], 1))
+        self.assertTrue(program_evidence(skill, 'side_effects', 'billable_operation', checks[1], 2))
+        self.assertFalse(program_evidence(skill, 'side_effects', 'billable_operation', checks[1], 1))
+        self.assertTrue(program_evidence(skill, 'side_effects', 'external_publication', checks[2], 3))
+
     def test_generation_then_review_reuses_and_stops_on_a_real_charge(self):
         from enrichment import AXES, run_enrichment
         quote = '根据日志检索异常'

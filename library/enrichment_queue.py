@@ -152,11 +152,16 @@ def pack_records(items, target_batch, input_char_budget=INPUT_CHAR_BUDGET, outpu
 
 
 FAKE_GENERATION_QUOTE = '假例子：这段话不是任何一条真实记录的原文。'
-FOCUS_VERSION = 'tag-targets/v1'
+FOCUS_VERSION = 'tag-targets/v2'
+FOCUS_VERSIONS = ('tag-targets/v1', FOCUS_VERSION)
 FOCUS_GUIDANCE = (
     '只核对每条记录 TARGET_TAGS 里列出的标签。目标标签是待核对项。有支持才提候选，没有证据时 facts 留空。'
     '按任务逐项核对，引用保留材料类型、选择关系和条件。文件 ID、仓库状态、期望格式或工具能力不能证明已提供该材料。'
     '遇到多种可用来源时，只有明示必需的来源才用 required。任务动作用实际执行的动词与对象，背景、建议或禁止语句保持原有性质。\n'
+)
+FOCUS_COPY_GUIDANCE = (
+    '逐字复制每条记录的完整 record_id（32 位）和 source_hash（64 位），空结果也返回该条。'
+    'TASK、GOAL、APPLICABILITY、OUTPUTS、INPUTS 是分隔标题。quote 只复制一个字段值内连续的原句。\n'
 )
 
 
@@ -204,6 +209,7 @@ def batch_generation_prompt(skills):
         'task_position 只能是这段 quote 实际出现的任务序号。\n'
         + ROLE_GUIDANCE + '\n'
         + (FOCUS_GUIDANCE if any(skill.get('focus_targets') for skill in skills) else '')
+        + (FOCUS_COPY_GUIDANCE if any(skill.get('focus_version') == FOCUS_VERSION for skill in skills) else '')
         + ''.join(blocks)
     )
 
@@ -232,6 +238,7 @@ def batch_review_prompt(rows):
         + ROLE_GUIDANCE + axis_vocabulary_clause() + '\n'
         + ('对照 TARGET_TAGS 核对候选。目标本身不构成证据。材料对象、角色或作用域不符时拒绝。\n'
            if any(skill.get('focus_targets') for skill, _ in rows) else '')
+        + (FOCUS_COPY_GUIDANCE if any(skill.get('focus_version') == FOCUS_VERSION for skill, _ in rows) else '')
         + ''.join(blocks)
     )
 
@@ -970,7 +977,7 @@ def load_plan(path):
         raise SystemExit('queue plan seal does not match')
     if 'focus' in payload:
         focus = payload['focus']
-        if not isinstance(focus, dict) or focus.get('version') != FOCUS_VERSION:
+        if not isinstance(focus, dict) or focus.get('version') not in FOCUS_VERSIONS:
             raise SystemExit('unknown queue focus profile')
         validate_focus(focus.get('targets'), payload['ids'])
     _caps_or_reject(payload.get('caps') or {})
@@ -1114,9 +1121,10 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
     caps = _caps_or_reject(plan['caps'])
     if plan.get('fee_policy') not in ('strict', 'allow-missing-cost'):
         raise SystemExit('queue fee policy is not sealed')
-    focus_targets = (plan.get('focus') or {}).get('targets')
+    focus = plan.get('focus') or {}
+    focus_targets = focus.get('targets')
     if focus_targets is not None:
-        skills = [dict(skill, focus_targets=focus_targets[skill['id']]) for skill in skills]
+        skills = [dict(skill, focus_targets=focus_targets[skill['id']], focus_version=focus['version']) for skill in skills]
     shared = global_writer_lock()
     out.mkdir(parents=True, exist_ok=True)
     store = Store(out)

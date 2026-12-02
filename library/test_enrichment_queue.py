@@ -322,6 +322,8 @@ class QueueTests(unittest.TestCase):
             for arguments in self._runs(log):
                 for tag in ('tools/python', 'requirements/authentication'):
                     self.assertIn(f'TARGET_TAGS: {tag}', arguments[-1])
+                self.assertIn('逐字复制每条记录的完整 record_id（32 位）', arguments[-1])
+                self.assertIn('quote 只复制一个字段值内连续的原句', arguments[-1])
 
     def test_cli_one_request_reviews_many_records_without_promoting_bad_facts(self):
         with TemporaryDirectory() as temp:
