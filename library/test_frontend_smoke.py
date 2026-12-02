@@ -14,6 +14,7 @@ import build
 import serve
 from chrome_probe import ChromePage, chrome_path
 from classification_overrides import representative_key
+from enrichment import Store, fact, map_record
 from test_classification_overrides import patched_library, run_cli, write_proposal
 
 
@@ -91,7 +92,7 @@ class FrontendSmokeTests(unittest.TestCase):
         catalogue_tasks = [{
             'goal': '为列表进入详情加上视图过渡',
             'when': '在现有页面内',
-            'inputs': ['现有列表页'],
+            'inputs': ['现有列表页', '界面参考图'],
             'steps': [
                 {'action': '给列表项设置过渡名称', 'when': '浏览器支持该过渡'},
                 {'action': '在详情路由包一层过渡'},
@@ -156,6 +157,15 @@ class FrontendSmokeTests(unittest.TestCase):
             self.assertEqual(code, 0, report)
             rebuilt = build.build()
             self.assertEqual(rebuilt['classification_overrides']['applied'], 1, rebuilt['classification_overrides'])
+        annotation = map_record({'id': catalogue_id}, [])
+        evidence = fact(catalogue_id, {'level': 'task', 'task_position': 1}, 'input_kind', 'image', 'required',
+                        'direct_explicit', '界面参考图', 'input', 'fixed-sample', 'model')
+        evidence.update(accepted=True, review_decision='accept')
+        candidate = fact(catalogue_id, {'level': 'task', 'task_position': 1}, 'input_kind', 'audio', 'optional',
+                         'direct_explicit', '尚未接受的音频线索', 'input', 'fixed-sample', 'model')
+        annotation['facts'] = [evidence, candidate]
+        annotation['quality']['model_review'] = 'completed'
+        Store(root / 'data/library/enrichment').apply([annotation], 'smoke')
         return catalogue_id, retained_id
 
     def check_api(self, port, catalogue, retained):
@@ -173,6 +183,10 @@ class FrontendSmokeTests(unittest.TestCase):
         self.assertEqual(detail['record']['extraction']['review_status'], 'unreviewed')
         self.assertEqual(detail['record']['content']['tasks'][0]['steps'][0]['action'], '给列表项设置过渡名称')
         self.assertEqual(detail['record']['content']['rules'][0]['text'], '不改数据请求')
+        self.assertEqual(detail['enrichment']['evidence'], [{
+            'dimension': 'input_kind', 'value_id': 'image', 'role': 'required',
+            'quote': '界面参考图', 'scope': 'task', 'task_position': 1,
+        }])
         self.assertEqual(detail['sources'][0]['revision'], 'a' * 40)
         self.assertIn('github.com/owner/frontend', detail['sources'][0]['url'])
         self.assertTrue(detail['sources'][0]['has_raw'])
@@ -222,6 +236,11 @@ class FrontendSmokeTests(unittest.TestCase):
         self.assertIn('退场动画不挡住点击', state['dialogText'])
         self.assertIn('未覆盖旧浏览器回退', state['dialogText'])
         self.assertNotIn('已审阅', state['dialogText'])
+        page.click_text('#detail summary', '标签依据')
+        self.assertEqual(page.evaluate('document.querySelector("#detail blockquote").textContent'), '界面参考图')
+        page.evaluate('document.querySelector("#detail details[data-task-position]").open = false')
+        page.click_text('#detail button', '查看任务')
+        self.assertTrue(page.evaluate('document.querySelector("#detail details[data-task-position]").open'))
         page.shot(str(Path(shots) / 'smoke-detail-method.png') if shots else None)
         page.evaluate('''(() => {
             const heading = [...document.querySelectorAll('#detail h4')].find((node) => node.textContent === '规则与限制');

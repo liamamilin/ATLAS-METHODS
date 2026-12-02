@@ -873,11 +873,20 @@ def detail_for(out, skill_id):
         item = json.loads(line)
         if item.get('record_id') == skill_id:
             grade = item['quality']['grade']
+            evidence = [
+                {'dimension': fact['dimension'], 'value_id': fact['value_id'], 'role': fact.get('role'),
+                 'quote': fact['quote'], 'scope': (fact.get('scope') or {}).get('level'),
+                 'task_position': (fact.get('scope') or {}).get('task_position')}
+                for fact in item.get('facts', [])
+                if fact.get('value_id') and fact.get('quote')
+                and satisfies(fact, fact['dimension'], {fact['value_id']}, 'any')
+            ]
             return {
                 'schema': SCHEMA, 'grade': grade,
                 'model_review': item['quality']['model_review'],
                 'recommend': item['quality'].get('recommend', grade != 'R'),
                 'primary': item['primary'], 'dimensions': item['dimensions'],
+                'evidence': evidence,
                 'legacy_unverified': item.get('legacy_unverified', False),
             }
     return None

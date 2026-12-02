@@ -381,6 +381,7 @@ function renderMethod(container, record, matchedPosition) {
   if (c.tasks?.length) container.append(element('h3', '做法'));
   for (const [index, task] of (c.tasks || []).entries()) {
     const box = element('details');
+    box.dataset.taskPosition = index + 1;
     box.open = c.tasks.length === 1 || index + 1 === matchedPosition;
     box.append(element('summary', task.goal || '任务'));
     if (task.when) box.append(element('p', '适用条件 · ' + task.when));
@@ -487,6 +488,8 @@ function renderDetail(data) {
   title.id = 'detail-title';
   const top = element('span', data.topic ? category + ' · ' + data.topic : category, 'pill');
   const status = [reviewStatus[record.extraction.review_status] || record.extraction.review_status, labelSource[data.label_from]].filter(Boolean).join(' · ');
+  const isRepresentative = data.display_source === data.id;
+  let matchedPosition = isRepresentative ? Number(filters.match) : 0;
   root.replaceChildren(top, title, element('p', status, 'detail-banner'));
   if (record.content.summary) root.append(element('p', record.content.summary, 'summary'));
   if (data.enrichment) {
@@ -506,6 +509,29 @@ function renderDetail(data) {
       + (data.enrichment.model_review === 'completed' ? '已完成模型审核' : '审核状态未确认')
       + (data.enrichment.recommend === false ? ' · 不作为推荐' : '')));
     box.append(...summary);
+    if (isRepresentative && data.enrichment.evidence?.length) {
+      const evidence = element('details');
+      evidence.append(element('summary', '标签依据'));
+      for (const fact of data.enrichment.evidence) {
+        const value = enrichmentLabel(fact.dimension, fact.value_id);
+        const position = fact.task_position;
+        const task = Number.isInteger(position) ? record.content.tasks?.[position - 1] : null;
+        const context = task?.goal || (fact.scope === 'skill' ? '摘要' : '');
+        const label = [value, enrichmentRoles[fact.role], context].filter(Boolean).join(' · ');
+        const row = element('div');
+        row.append(element('strong', label), element('blockquote', fact.quote));
+        if (task) row.append(button('查看任务', () => {
+          matchedPosition = position;
+          detailTab = 'method';
+          renderTab();
+          const summary = body.querySelector(`details[data-task-position="${position}"] > summary`);
+          summary?.focus();
+          summary?.scrollIntoView({ block: 'nearest' });
+        }));
+        evidence.append(row);
+      }
+      box.append(evidence);
+    }
     root.append(box);
   }
   const tabs = element('div', null, 'tabs');
@@ -513,7 +539,7 @@ function renderDetail(data) {
   function renderTab() {
     body.replaceChildren();
     for (const node of tabs.children) node.setAttribute('aria-pressed', String(node.dataset.tab === detailTab));
-    if (detailTab === 'method') renderMethod(body, record, data.display_source === data.id ? Number(filters.match) : 0);
+    if (detailTab === 'method') renderMethod(body, record, matchedPosition);
     else renderSources(body, data);
   }
   for (const [id, label] of [['method', '做法与限制'], ['sources', '来源 · ' + data.sources.length]]) {
