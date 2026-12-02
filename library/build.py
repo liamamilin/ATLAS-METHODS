@@ -339,4 +339,8 @@ def build():
 
 
 if __name__ == '__main__':
-    print(json.dumps(build(), ensure_ascii=False, indent=2))
+    from tag_evidence import FILENAME, build_index
+
+    report = build()
+    report['tag_evidence'] = build_index(DATABASE, DATABASE.with_name(FILENAME))
+    print(json.dumps(report, ensure_ascii=False, indent=2))

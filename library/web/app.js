@@ -124,7 +124,11 @@ function initLayout() {
   const tags = meta.enrichment_tags;
   if (tags) {
     byId('tag-filters').hidden = false;
-    byId('tag-coverage').textContent = number.format(tags.tagged) + ' 个条目有已审标签';
+    const evidence = tags.evidence_index;
+    byId('erole').querySelector('option[value="evidence"]').hidden = !evidence;
+    byId('tag-coverage').textContent = evidence
+      ? number.format(evidence.searchable) + ' 个可查条目 · ' + number.format(tags.tagged) + ' 个有已审标签'
+      : number.format(tags.tagged) + ' 个条目有已审标签';
   }
   setOptions(byId('repo'), meta.repos.map((repo) => [repo, repo]));
   if (meta.task_search) byId('query').placeholder = '描述你要做的事，或搜索 Skill 名称…';
@@ -141,12 +145,12 @@ function updateControls() {
   byId('repo').value = filters.repo;
   byId('sort').value = filters.sort;
   byId('grouped').checked = filters.grouped === '1';
-  byId('erole').value = filters.erole;
+  byId('erole').value = tagSource();
   byId('esame').checked = filters.esame !== '0';
   updateTagValues('edim', 'evalue');
   updateTagValues('edim2', 'evalue2');
   byId('estate').value = filters.estate;
-  byId('estate').disabled = !filters.edim;
+  byId('estate').disabled = !filters.edim || tagSource() === 'evidence';
   if (filters.edim || filters.edim2) byId('tag-filters').open = true;
   byId('clear').hidden = !fields.some((key) => !!filters[key]);
   for (const node of document.querySelectorAll('.nav-button')) {
@@ -166,10 +170,15 @@ function enrichmentLabel(dimension, value) {
   return meta.enrichment_tags?.values[dimension]?.[value]?.label || value;
 }
 
+function tagSource() {
+  if (filters.erole) return filters.erole;
+  return !filters.edim && !filters.edim2 && meta.enrichment_tags?.evidence_index ? 'evidence' : 'any';
+}
+
 function updateTagValues(dimensionField, valueField) {
   const dimension = filters[dimensionField];
   const selected = filters[valueField];
-  const role = filters.erole || 'any';
+  const role = tagSource();
   const values = meta.enrichment_tags?.values[dimension] || {};
   const choices = Object.entries(values)
     .filter(([id, item]) => item[role] > 0 || id === selected)
@@ -245,6 +254,9 @@ function card(item) {
   link.href = '?' + params.toString();
   const label = categories.get(item.category)?.label;
   link.append(element('span', item.topic ? label + ' · ' + item.topic : label, 'pill'));
+  if (item.tag_match_source) {
+    link.append(element('span', item.tag_match_source === 'reviewed' ? '标签已审' : '规则线索 · 待复核', 'pill'));
+  }
   link.append(element('h3', item.title));
   if (item.match) {
     const { goal, when, outputs, tags } = item.match;
@@ -492,6 +504,30 @@ function renderDetail(data) {
   let matchedPosition = isRepresentative ? Number(filters.match) : 0;
   root.replaceChildren(top, title, element('p', status, 'detail-banner'));
   if (record.content.summary) root.append(element('p', record.content.summary, 'summary'));
+  function tagEvidence(facts, heading) {
+    const evidence = element('details');
+    evidence.append(element('summary', heading));
+    const fieldNames = { goal: '目标', applicability: '适用条件', inputs: '输入', outputs: '输出' };
+    for (const fact of facts) {
+      const value = enrichmentLabel(fact.dimension, fact.value_id);
+      const position = fact.task_position;
+      const task = Number.isInteger(position) ? record.content.tasks?.[position - 1] : null;
+      const context = task?.goal || (fact.scope === 'skill' ? '摘要' : '');
+      const label = [value, enrichmentRoles[fact.role], fieldNames[fact.field], context].filter(Boolean).join(' · ');
+      const row = element('div');
+      row.append(element('strong', label), element('blockquote', fact.quote));
+      if (task) row.append(button('查看任务', () => {
+        matchedPosition = position;
+        detailTab = 'method';
+        renderTab();
+        const summary = body.querySelector(`details[data-task-position="${position}"] > summary`);
+        summary?.focus();
+        summary?.scrollIntoView({ block: 'nearest' });
+      }));
+      evidence.append(row);
+    }
+    return evidence;
+  }
   if (data.enrichment) {
     const box = element('section', null, 'detail-banner');
     const facet = data.enrichment.dimensions || {};
@@ -510,29 +546,14 @@ function renderDetail(data) {
       + (data.enrichment.recommend === false ? ' · 不作为推荐' : '')));
     box.append(...summary);
     if (isRepresentative && data.enrichment.evidence?.length) {
-      const evidence = element('details');
-      evidence.append(element('summary', '标签依据'));
-      for (const fact of data.enrichment.evidence) {
-        const value = enrichmentLabel(fact.dimension, fact.value_id);
-        const position = fact.task_position;
-        const task = Number.isInteger(position) ? record.content.tasks?.[position - 1] : null;
-        const context = task?.goal || (fact.scope === 'skill' ? '摘要' : '');
-        const label = [value, enrichmentRoles[fact.role], context].filter(Boolean).join(' · ');
-        const row = element('div');
-        row.append(element('strong', label), element('blockquote', fact.quote));
-        if (task) row.append(button('查看任务', () => {
-          matchedPosition = position;
-          detailTab = 'method';
-          renderTab();
-          const summary = body.querySelector(`details[data-task-position="${position}"] > summary`);
-          summary?.focus();
-          summary?.scrollIntoView({ block: 'nearest' });
-        }));
-        evidence.append(row);
-      }
-      box.append(evidence);
+      box.append(tagEvidence(data.enrichment.evidence, '标签依据 · 已审'));
     }
     root.append(box);
+  }
+  if (isRepresentative && data.tag_evidence?.length) {
+    const evidence = [...data.tag_evidence].sort((first, second) =>
+      Number(second.task_position === matchedPosition) - Number(first.task_position === matchedPosition));
+    root.append(tagEvidence(evidence, '任务线索 · 规则匹配，待复核'));
   }
   const tabs = element('div', null, 'tabs');
   const body = element('section', null, 'detail-body source-list');
@@ -598,13 +619,14 @@ async function start() {
       navigate({ q: byId('query').value.trim(), page: 1 });
     });
     byId('category-select').addEventListener('change', () => navigate({ category: byId('category-select').value, topic: '', page: 1 }));
-    for (const key of ['sort', 'repo', 'topic', 'action', 'tool', 'grouped', 'estate', 'erole', 'esame', 'evalue', 'evalue2']) {
+    for (const key of ['sort', 'repo', 'topic', 'action', 'tool', 'grouped', 'estate', 'esame', 'evalue', 'evalue2']) {
       byId(key).addEventListener('change', () => navigate({
         [key]: (key === 'grouped' || key === 'esame') ? (byId(key).checked ? '1' : '0') : byId(key).value, page: 1,
       }));
     }
-    byId('edim').addEventListener('change', () => navigate({ edim: byId('edim').value, evalue: '', estate: '', page: 1 }));
-    byId('edim2').addEventListener('change', () => navigate({ edim2: byId('edim2').value, evalue2: '', page: 1 }));
+    byId('erole').addEventListener('change', () => navigate({ erole: byId('erole').value, estate: '', page: 1 }));
+    byId('edim').addEventListener('change', () => navigate({ edim: byId('edim').value, evalue: '', estate: '', erole: tagSource(), page: 1 }));
+    byId('edim2').addEventListener('change', () => navigate({ edim2: byId('edim2').value, evalue2: '', erole: tagSource(), page: 1 }));
     byId('clear').addEventListener('click', () => navigate(Object.fromEntries([...fields, 'page'].map((key) => [key, '']))));
     byId('close-detail').addEventListener('click', () => byId('detail').close());
     byId('detail').addEventListener('close', () => {

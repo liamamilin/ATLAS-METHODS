@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read the saved Atlas library over a loopback-only HTTP interface."""
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing
 import errno
 import hashlib
@@ -13,8 +13,9 @@ import re
 import sqlite3
 from urllib.parse import parse_qs, quote, urlsplit
 
-from enrichment import TAG_ROLE_FILTERS
+from enrichment import TAG_ROLE_FILTERS, load_current_annotations, search_annotations
 from search import search_text
+from tag_evidence import FILENAME as EVIDENCE_FILENAME, match_evidence, open_index, rejected_evidence, unrejected_evidence
 from task_search import ACTION_TAGS, ANY_TAG_QUERY, TASK_HITS, TOOL_TAGS, available, match_query
 from taxonomy import CATEGORIES, LABELS, UNSORTED_TOPIC
 
@@ -136,7 +137,12 @@ def list_skills(con, params):
         conditions.append('s.topic = ?')
         arguments.append(topic)
     enrichment_filter = None
-    matched = enrichment_ids(con, params)
+    tag_matches = None
+    if value(params, 'erole') == 'evidence' and (value(params, 'evalue') or value(params, 'evalue2')) and not value(params, 'estate'):
+        tag_matches = search_task_evidence(con, params)
+        matched = set(tag_matches[0]) if tag_matches is not None else 'missing'
+    else:
+        matched = enrichment_ids(con, params)
     if matched == 'missing':
         enrichment_filter = 'index_missing'
         scope.append('0')
@@ -179,6 +185,8 @@ def list_skills(con, params):
                 item['match'] = {'position': position, 'goal': goal, 'when': when,
                                  'outputs': json.loads(outputs), 'tags': json.loads(tags)}
         items.append(item)
+    if tag_matches is not None:
+        attach_task_evidence_matches(con, items, *tag_matches)
     result = {'items': items, 'total': count, 'page': page, 'page_size': PAGE_SIZE}
     if enrichment_filter:
         result['enrichment_filter'] = enrichment_filter
@@ -214,6 +222,45 @@ def local_file(path, base, allowed):
     return result
 
 
+def current_annotations():
+    try:
+        return load_current_annotations(enrichment_dir())
+    except (OSError, ValueError):
+        return None
+
+
+def search_task_evidence(con, params):
+    filters = [(value(params, dimension, 40), value(params, tag, 80))
+               for dimension, tag in (('edim', 'evalue'), ('edim2', 'evalue2'))
+               if value(params, dimension, 40) and value(params, tag, 80)]
+    if not filters:
+        return {}, set()
+    same_task = value(params, 'esame', 2) != '0'
+    annotations = current_annotations() or []
+    review_filters = [(dimension, [tag], None) for dimension, tag in filters]
+    reviewed = set(search_annotations(annotations, review_filters, same_task, 'any'))
+    with open_index(con, DATABASE.with_name(EVIDENCE_FILENAME)) as index:
+        if index is None:
+            return None
+        matched = match_evidence(index, annotations, filters, same_task)
+        reviewed_tasks = match_evidence(None, annotations, filters, same_task)
+        matched.update({record_id: reviewed_tasks.get(record_id) for record_id in reviewed})
+        return matched, reviewed
+
+
+def attach_task_evidence_matches(con, items, positions, reviewed):
+    page_positions = {item['id']: positions[item['id']] for item in items if positions.get(item['id']) is not None}
+    tasks = {row['skill']: row for row in con.execute(
+        'SELECT t.* FROM json_each(?) j JOIN catalog_tasks t ON t.skill = j.key AND t.position = j.value',
+        (json.dumps(page_positions),))} if page_positions else {}
+    for item in items:
+        item['tag_match_source'] = 'reviewed' if item['id'] in reviewed else 'rule_evidence'
+        task = tasks.get(item['id'])
+        if task is not None:
+            item['match'] = {'position': task['position'], 'goal': task['goal'], 'when': task['applicability'],
+                             'outputs': json.loads(task['outputs']), 'tags': json.loads(task['tags'])}
+
+
 def enrichment_ids(con, params):
     dimension = value(params, 'edim', 40)
     state = value(params, 'estate', 32)
@@ -232,14 +279,7 @@ def enrichment_ids(con, params):
     if not filters:
         return None
     indexed = legacy_enrichment_ids(con, filters, same != '0') if role == 'legacy' else None
-    try:
-        from enrichment import load_current_annotations, search_annotations
-    except ImportError:
-        return 'missing' if indexed is None else indexed
-    try:
-        annotations = load_current_annotations(enrichment_dir())
-    except (OSError, ValueError):
-        annotations = None
+    annotations = current_annotations()
     if annotations is None:
         return 'missing' if indexed is None else indexed
     matched = set(search_annotations(annotations, filters, same != '0', role))
@@ -264,15 +304,14 @@ def legacy_enrichment_ids(con, filters, same_task):
 
 
 def enrichment_meta(con, task_tags):
-    from enrichment import load_current_annotations, satisfies, value_catalog, value_label
+    from enrichment import satisfies, value_catalog, value_label
 
-    try:
-        annotations = load_current_annotations(enrichment_dir())
-    except (OSError, ValueError):
-        annotations = None
+    annotations = current_annotations()
     active_ids = {row[0] for row in con.execute('SELECT id FROM skills')} if annotations else set()
     counts = {role: Counter() for role in TAG_ROLE_FILTERS}
     records = tagged = 0
+    reviewed_records = set()
+    searchable_by_tag = defaultdict(set)
     for annotation in annotations or []:
         if annotation['record_id'] not in active_ids:
             continue
@@ -286,6 +325,10 @@ def enrichment_meta(con, task_tags):
                 if satisfies(fact, dimension, {value_id}, role):
                     matches[role].add((dimension, value_id))
         tagged += bool(matches['any'])
+        if matches['any']:
+            reviewed_records.add(annotation['record_id'])
+            for key in matches['any']:
+                searchable_by_tag[key].add(annotation['record_id'])
         for role, keys in matches.items():
             counts[role].update(keys)
     for dimension, kind in (('task_action', 'action'), ('tools', 'tool')):
@@ -297,7 +340,7 @@ def enrichment_meta(con, task_tags):
         for dimension, value_id in count:
             if dimension in options and value_id not in options[dimension]:
                 options[dimension].append(value_id)
-    return {
+    report = {
         'records': records, 'tagged': tagged,
         'values': {
             dimension: {
@@ -308,6 +351,20 @@ def enrichment_meta(con, task_tags):
             for dimension, values in options.items()
         },
     }
+    with open_index(con, DATABASE.with_name(EVIDENCE_FILENAME)) as index:
+        if index is not None:
+            evidence = json.loads(index.execute('SELECT report FROM meta').fetchone()[0])
+            searchable = reviewed_records.copy()
+            rows = index.execute('SELECT skill, task_position, dimension, value_id FROM evidence')
+            for row in unrejected_evidence(rows, rejected_evidence(annotations or [])):
+                key = (row['dimension'], row['value_id'])
+                searchable.add(row['skill'])
+                searchable_by_tag[key].add(row['skill'])
+            for dimension, values in report['values'].items():
+                for key, info in values.items():
+                    info['evidence'] = len(searchable_by_tag[(dimension, key)])
+            report['evidence_index'] = {**evidence, 'searchable': len(searchable)}
+    return report
 
 
 def enrichment_dir():
@@ -349,13 +406,25 @@ def get_skill(con, skill_id, requested_source):
             'has_record': row['record_path'] is not None,
             'has_raw': bool(row['raw_path']),
         })
-    record = json.loads(local_file(display_record, ROOT, NORMALIZED).read_text(encoding='utf-8'))
+    record_bytes = local_file(display_record, ROOT, NORMALIZED).read_bytes()
+    record = json.loads(record_bytes)
     payload = {'id': skill['id'], 'category': skill['category'], 'topic': skill['topic'],
                'label_from': skill['label_from'], 'record': record,
                'display_source': display_source, 'sources': sources}
     enrichment = enrichment_detail(skill['id'])
     if enrichment is not None:
         payload['enrichment'] = enrichment
+    if display_source == skill['id']:
+        with open_index(con, DATABASE.with_name(EVIDENCE_FILENAME)) as index:
+            if index is not None:
+                expected = index.execute('SELECT record_sha256 FROM input_sources WHERE skill = ?', (skill['id'],)).fetchone()
+                if expected is None or expected[0] == hashlib.sha256(record_bytes).hexdigest():
+                    annotations = (current_annotations() or []) if enrichment else []
+                    rejected = rejected_evidence(a for a in annotations if a['record_id'] == skill['id'])
+                    rows = index.execute('SELECT skill, task_position, dimension, value_id, field, quote, role '
+                                         'FROM evidence WHERE skill = ? ORDER BY task_position, dimension, value_id',
+                                         (skill['id'],))
+                    payload['tag_evidence'] = [dict(row) for row in unrejected_evidence(rows, rejected)]
     return payload
 
 

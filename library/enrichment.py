@@ -907,7 +907,7 @@ CONDITION_RULES = (
 )
 CONDITION_NON_REQUIREMENTS = {
     'authentication': r'能力|功能|模块|机制',
-    'network': r'请求(?:证据|日志|记录)|访问控制|流量|拓扑|配置|策略|规则',
+    'network': r'请求(?:证据|日志|记录)|访问控制|侧可见性|流量|拓扑|配置|策略|规则',
 }
 
 
