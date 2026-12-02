@@ -209,12 +209,13 @@ def empty_tags(tags):
     return not tags.get('action') and not tags.get('tool')
 
 
-def tool_role_from_text(text, tool_id):
+def tool_role_from_text(text, tool_id, vocabulary=TOOL_TAGS):
     folded = text.casefold()
     if tool_id == 'excel' and not EXCEL_APPLICATION.search(folded):
         return None
-    label = TOOL_TAGS[tool_id][0].casefold()
-    aliases = TOOL_TAGS[tool_id][1].casefold().split('|')
+    label, terms = vocabulary[tool_id]
+    label = label.casefold()
+    aliases = terms.casefold().split('|')
     if not any(alias in folded or label in folded for alias in aliases):
         return None
     if any(phrase in folded for phrase in ('不要使用', '不要用', '禁止使用', 'do not use', "don't use")):
@@ -738,7 +739,7 @@ def load_catalog(database, limit=None, ids=None, after='', with_tasks=True):
         connection.close()
 
 
-def attach_normalized_inputs(database, skills):
+def attach_normalized_inputs(database, skills, *, include_material_kind=False):
     """Add task.inputs from the indexed SkillRecord, with binding to fixed source and position."""
     from contextlib import closing
 
@@ -782,8 +783,15 @@ def attach_normalized_inputs(database, skills):
                 inputs = saved.get('inputs')
                 if not isinstance(inputs, list) or any(not isinstance(value, str) or not value for value in inputs):
                     raise ValueError(f'malformed inputs at task {position}')
-                aligned.append({**task, 'inputs': inputs})
+                aligned_task = {**task, 'inputs': inputs}
+                if include_material_kind:
+                    aligned_task['steps'] = [step['action'] for step in saved.get('steps') or [] if step.get('action')]
+                aligned.append(aligned_task)
             skill['tasks'] = aligned
+            if include_material_kind:
+                skill['has_reference_rules'] = bool(content.get('rules')) and not aligned
+                # Match the detail view's name even when the catalogue provided a fallback title.
+                skill['record_title'] = content.get('title') or content.get('name') or ''
             skill['input_evidence'] = {'record_path': row['record_path'], 'record_sha256': hashlib.sha256(raw).hexdigest()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             errors[record_id] = f'{type(exc).__name__}: {exc}'

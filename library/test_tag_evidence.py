@@ -7,10 +7,12 @@ import unittest
 from build import SCHEMA
 from enrichment import connect_readonly
 from tag_evidence import FILENAME, build_index, match_evidence, open_index, task_evidence
+from task_labels import material_kind
 
 
-def clues(goal='', when='', inputs=(), outputs=()):
-    task = {'goal': goal, 'applicability': when, 'inputs': inputs, 'outputs': json.dumps(outputs, ensure_ascii=False)}
+def clues(goal='', when='', inputs=(), outputs=(), steps=()):
+    task = {'goal': goal, 'applicability': when, 'inputs': inputs, 'outputs': json.dumps(outputs, ensure_ascii=False),
+            'steps': steps}
     return {(dimension, value): (field, quote) for dimension, value, field, quote, _role in task_evidence(task)}
 
 
@@ -45,6 +47,9 @@ class TagEvidenceTests(unittest.TestCase):
         self.assertIn(('task_action', 'analyze'), clues('分析数据并给出结论'))
         self.assertIn(('tools', 'react'), clues('使用 React 实现列表'))
         self.assertIn(('tools', 'python'), clues(inputs=['Python 3.10+ 环境']))
+        self.assertIn(('tools', 'rube_mcp'), clues('使用 Rube MCP 调用工具。'))
+        self.assertNotIn(('tools', 'rube_mcp'), clues('仅展示示例：使用 Rube MCP 调用工具。'))
+        self.assertNotIn(('tools', 'git'), clues('Generate a changelog with git-cliff using conventional commits.'))
 
     def test_combining_sources_requires_a_shared_task(self):
         with sqlite3.connect(':memory:') as index:
@@ -52,6 +57,7 @@ class TagEvidenceTests(unittest.TestCase):
             index.execute('CREATE TABLE evidence (skill, task_position, dimension, value_id)')
             index.executemany('INSERT INTO evidence VALUES (?, ?, ?, ?)', [
                 ('same', 1, 'task_action', 'test'), ('same', 1, 'tools', 'playwright'),
+                ('same', 0, 'kind', 'execution_workflow'),
                 ('cross', 1, 'task_action', 'test'), ('cross', 2, 'tools', 'playwright'),
                 ('mixed', 2, 'task_action', 'test'),
                 ('rejected', 1, 'task_action', 'test'), ('rejected', 1, 'tools', 'playwright'),
@@ -68,6 +74,37 @@ class TagEvidenceTests(unittest.TestCase):
             self.assertEqual(match_evidence(index, annotations, filters, True), {'same': 1, 'mixed': 2})
             self.assertEqual(match_evidence(index, annotations, filters, False),
                              {'same': 1, 'cross': 1, 'mixed': 2, 'rejected': 1})
+            self.assertEqual(match_evidence(index, annotations, [('kind', 'execution_workflow')], True), {'same': None})
+            self.assertEqual(match_evidence(index, annotations, [('kind', 'execution_workflow'), filters[0]], True), {'same': 1})
+
+    def test_multilingual_actions_keep_literal_goal_and_task_scope(self):
+        found = clues('根据已收集的材料，核对上诉期限，起草上诉状。')
+        self.assertEqual(found['task_action', 'deadlines'], ('goal', '核对上诉期限'))
+        self.assertEqual(found['task_action', 'draft_legal'], ('goal', '起草上诉状'))
+        self.assertIn(('task_action', 'draft_legal'), clues('Eine Klageschrift nach Vorgaben verfassen.'))
+        self.assertIn(('task_action', 'financial_calculation'), clues('Compute taxable income and applicable deductions.'))
+        self.assertNotIn(('task_action', 'deadlines'), clues('无需核对上诉期限。'))
+        self.assertNotIn(('task_action', 'draft_legal'), clues('例如，结果可以是一份上诉状。'))
+        self.assertNotIn(('task_action', 'draft_legal'), clues('准备合同终止时的离职清单'))
+        self.assertNotIn(('task_action', 'diagnose_fix'), clues('覆盖争议解决以及平台特定问题'))
+        self.assertNotIn(('task_action', 'bookkeeping'), clues('从输入的银行对账单计算税表关键行次'))
+        self.assertNotIn(('task_action', 'invoke_api'), clues('在调用 workflow API 方法前了解可用资源'))
+        self.assertIn(('task_action', 'convert_formats'), clues('在指定输入和输出路径之间转换图像格式'))
+        self.assertEqual(clues('处理收到的新请求', steps=['查找适用判例。'])['task_action', 'legal_research'],
+                         ('steps', '查找适用判例'))
+
+    def test_material_kind_has_a_record_level_quote(self):
+        self.assertEqual(material_kind({'record_title': 'Kenya Tax Overview', 'tasks': []}),
+                         ('reference_guide', 'title', 'Kenya Tax Overview'))
+        self.assertEqual(material_kind({'record_title': '项目测试', 'summary': '避免使用 deprecated API。',
+                                        'tasks': [{'steps': ['编写最小用例', '执行用例并检查结果']}]}),
+                         ('execution_workflow', 'steps', '编写最小用例'))
+        self.assertEqual(material_kind({'record_title': '配置隐私档案', 'summary': '发现 [PLACEHOLDER] 后收集信息。',
+                                        'tasks': [{'steps': ['访谈用户', '填写档案']}]}),
+                         ('execution_workflow', 'steps', '访谈用户'))
+        self.assertIsNone(material_kind({'record_title': '广告建议', 'summary': 'It does not provide direct TikTok API integration.',
+                                         'tasks': []}))
+        self.assertIsNone(material_kind({'record_title': 'Foo', 'tasks': [{'steps': ['单一的任务说明']}]}))
 
     def test_an_index_is_bound_to_one_catalogue_version(self):
         with TemporaryDirectory() as temp:

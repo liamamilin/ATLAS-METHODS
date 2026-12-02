@@ -127,7 +127,8 @@ function initLayout() {
     const evidence = tags.evidence_index;
     byId('erole').querySelector('option[value="evidence"]').hidden = !evidence;
     byId('tag-coverage').textContent = evidence
-      ? number.format(evidence.searchable) + ' 个可查条目 · ' + number.format(tags.tagged) + ' 个有已审标签'
+      ? number.format(evidence.searchable) + ' 个可查条目 · '
+        + number.format(evidence.task_searchable) + ' 个有任务标签 · ' + number.format(tags.tagged) + ' 个有已审标签'
       : number.format(tags.tagged) + ' 个条目有已审标签';
   }
   setOptions(byId('repo'), meta.repos.map((repo) => [repo, repo]));
@@ -507,12 +508,13 @@ function renderDetail(data) {
   function tagEvidence(facts, heading) {
     const evidence = element('details');
     evidence.append(element('summary', heading));
-    const fieldNames = { goal: '目标', applicability: '适用条件', inputs: '输入', outputs: '输出' };
+    const fieldNames = { goal: '目标', applicability: '适用条件', inputs: '输入', outputs: '输出',
+      title: '标题', summary: '摘要', steps: '步骤' };
     for (const fact of facts) {
       const value = enrichmentLabel(fact.dimension, fact.value_id);
       const position = fact.task_position;
       const task = Number.isInteger(position) ? record.content.tasks?.[position - 1] : null;
-      const context = task?.goal || (fact.scope === 'skill' ? '摘要' : '');
+      const context = task?.goal || (fact.scope === 'skill' && !fact.field ? '摘要' : '');
       const label = [value, enrichmentRoles[fact.role], fieldNames[fact.field], context].filter(Boolean).join(' · ');
       const row = element('div');
       row.append(element('strong', label), element('blockquote', fact.quote));
@@ -551,8 +553,10 @@ function renderDetail(data) {
     root.append(box);
   }
   if (isRepresentative && data.tag_evidence?.length) {
-    const evidence = [...data.tag_evidence].sort((first, second) =>
-      Number(second.task_position === matchedPosition) - Number(first.task_position === matchedPosition));
+    const selectedTags = [[filters.edim, filters.evalue], [filters.edim2, filters.evalue2]];
+    const priority = (fact) => 2 * Number(fact.task_position === matchedPosition)
+      + Number(selectedTags.some(([dimension, value]) => fact.dimension === dimension && fact.value_id === value));
+    const evidence = [...data.tag_evidence].sort((first, second) => priority(second) - priority(first));
     root.append(tagEvidence(evidence, '任务线索 · 规则匹配，待复核'));
   }
   const tabs = element('div', null, 'tabs');

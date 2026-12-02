@@ -15,7 +15,9 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from enrichment import TAG_ROLE_FILTERS, load_current_annotations, search_annotations
 from search import search_text
-from tag_evidence import FILENAME as EVIDENCE_FILENAME, match_evidence, open_index, rejected_evidence, unrejected_evidence
+from tag_evidence import (
+    FILENAME as EVIDENCE_FILENAME, evidence_values, match_evidence, open_index, rejected_evidence, unrejected_evidence,
+)
 from task_search import ACTION_TAGS, ANY_TAG_QUERY, TASK_HITS, TOOL_TAGS, available, match_query
 from taxonomy import CATEGORIES, LABELS, UNSORTED_TOPIC
 
@@ -304,13 +306,14 @@ def legacy_enrichment_ids(con, filters, same_task):
 
 
 def enrichment_meta(con, task_tags):
-    from enrichment import satisfies, value_catalog, value_label
+    from enrichment import satisfies, value_label
 
     annotations = current_annotations()
     active_ids = {row[0] for row in con.execute('SELECT id FROM skills')} if annotations else set()
     counts = {role: Counter() for role in TAG_ROLE_FILTERS}
     records = tagged = 0
     reviewed_records = set()
+    task_tagged = set()
     searchable_by_tag = defaultdict(set)
     for annotation in annotations or []:
         if annotation['record_id'] not in active_ids:
@@ -329,24 +332,26 @@ def enrichment_meta(con, task_tags):
             reviewed_records.add(annotation['record_id'])
             for key in matches['any']:
                 searchable_by_tag[key].add(annotation['record_id'])
+                if key[0] != 'kind':
+                    task_tagged.add(annotation['record_id'])
         for role, keys in matches.items():
             counts[role].update(keys)
     for dimension, kind in (('task_action', 'action'), ('tools', 'tool')):
         for item in task_tags.get(kind, []):
             key = dimension, item['id']
             counts['legacy'][key] = max(counts['legacy'][key], item['count'])
-    options = value_catalog()
+    options = evidence_values()
     for count in counts.values():
         for dimension, value_id in count:
             if dimension in options and value_id not in options[dimension]:
-                options[dimension].append(value_id)
+                options[dimension][value_id] = value_label(dimension, value_id)
     report = {
         'records': records, 'tagged': tagged,
         'values': {
             dimension: {
-                value_id: {'label': value_label(dimension, value_id),
+                value_id: {'label': label,
                            **{role: counts[role][(dimension, value_id)] for role in counts}}
-                for value_id in values
+                for value_id, label in values.items()
             }
             for dimension, values in options.items()
         },
@@ -359,11 +364,13 @@ def enrichment_meta(con, task_tags):
             for row in unrejected_evidence(rows, rejected_evidence(annotations or [])):
                 key = (row['dimension'], row['value_id'])
                 searchable.add(row['skill'])
+                if row['dimension'] != 'kind':
+                    task_tagged.add(row['skill'])
                 searchable_by_tag[key].add(row['skill'])
             for dimension, values in report['values'].items():
                 for key, info in values.items():
                     info['evidence'] = len(searchable_by_tag[(dimension, key)])
-            report['evidence_index'] = {**evidence, 'searchable': len(searchable)}
+            report['evidence_index'] = {**evidence, 'searchable': len(searchable), 'task_searchable': len(task_tagged)}
     return report
 
 
@@ -424,7 +431,11 @@ def get_skill(con, skill_id, requested_source):
                     rows = index.execute('SELECT skill, task_position, dimension, value_id, field, quote, role '
                                          'FROM evidence WHERE skill = ? ORDER BY task_position, dimension, value_id',
                                          (skill['id'],))
-                    payload['tag_evidence'] = [dict(row) for row in unrejected_evidence(rows, rejected)]
+                    payload['tag_evidence'] = [
+                        {**dict(row), 'task_position': row['task_position'] or None,
+                         'scope': 'task' if row['task_position'] else 'skill'}
+                        for row in unrejected_evidence(rows, rejected)
+                    ]
     return payload
 
 
