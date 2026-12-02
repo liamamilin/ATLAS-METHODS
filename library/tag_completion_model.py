@@ -18,18 +18,21 @@ COMMON = ('evaluate_options', 'classify_items', 'check_eligibility', 'explain_co
           'risk_assessment', 'document_findings', 'write_content', 'query_records', 'prepare_follow_up')
 LEGAL = ('interpret_law', 'draft_legal', 'review_agreement', 'legal_research', 'case_strategy', 'compliance_review',
          'deadlines', 'evidence_review', 'organize_case', 'legal_triage', 'court_decision_analysis',
-         'prepare_legal_materials', 'structure_review', 'research_legal_matter', 'legal_procedure_filing')
-FINANCE = ('financial_calculation', 'tax_filing', 'bookkeeping', 'tax_rules_lookup', 'tax_residency', 'business_registration')
+         'prepare_legal_materials', 'structure_review', 'research_legal_matter', 'legal_procedure_filing',
+         'verify_source_support', 'review_data_protection')
+FINANCE = ('financial_calculation', 'tax_filing', 'bookkeeping', 'tax_rules_lookup', 'tax_residency', 'business_registration',
+           'accounting_treatment', 'process_payroll', 'assess_tax_obligations', 'vat_treatment', 'issue_invoice')
 SOFTWARE = ('configure_settings', 'configure_integration', 'invoke_api', 'build_software', 'build_project',
             'structure_design', 'git_workflow', 'configure_system', 'diagnose_fix', 'optimize_performance',
-            'operate_commands', 'inspect_files', 'test', 'review', 'deploy', 'automate', 'model_analysis')
+            'operate_commands', 'inspect_files', 'test', 'review', 'deploy', 'automate', 'model_analysis',
+            'coding_conventions', 'migrate_system', 'manage_ui_state')
 AGENT_WORK = ('author_skill', 'compose_prompt', 'evaluate_agent', 'handoff_context', 'manage_context_window',
               'agent_orchestration', 'retrieve_with_index', 'train_model', 'agent_design', 'compress_model', 'run_model_inference')
 CREATIVE = ('advertising_strategy', 'commercial_product_research', 'commercial_sales_planning', 'commercial_pricing',
             'commercial_review', 'research_market', 'market_operation', 'render_media', 'interface_interaction',
             'write', 'design', 'slides', 'minutes', 'manage_records', 'convert_formats', 'teach_practice',
             'clean', 'analyze', 'research', 'search_optimization', 'content_strategy', 'prepare_product_spec',
-            'handle_support_requests')
+            'handle_support_requests', 'design_interface_layout', 'design_motion', 'improve_accessibility')
 SHAPES = ('reference_guide', 'placeholder', 'deprecated_redirect', 'document_template', 'test_fixture', 'router_or_orchestrator')
 DISTINCTIONS = {
     'analyze': '分析明确的数据、统计量或数据集。SEO 审计、方案建议、合规检查和普通业务研判不算',

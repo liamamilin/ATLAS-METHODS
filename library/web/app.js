@@ -414,6 +414,47 @@ function renderMethod(container, record, matchedPosition) {
   if (!container.childNodes.length) container.append(note('本条记录仅提供顶部摘要。'));
 }
 
+function rawSourceButton(container, sourceID, line = 0) {
+  const openLabel = line ? '查看原文第 ' + line + ' 行' : '查看本机原文';
+  let panel;
+  const read = button(openLabel, async () => {
+    if (panel) {
+      panel.remove();
+      panel = null;
+      read.textContent = openLabel;
+      read.setAttribute('aria-expanded', 'false');
+      return;
+    }
+    read.disabled = true;
+    try {
+      const original = await load('/api/source/' + encodeURIComponent(sourceID));
+      panel = element('pre', line ? null : original.text, 'raw-block');
+      if (line) {
+        const lines = original.text.split('\n');
+        const start = Math.max(0, line - 4);
+        for (const [index, text] of lines.slice(start, line + 3).entries()) {
+          const number = start + index + 1;
+          const numbered = number + '  ' + text.replace(/\r$/, '') + '\n';
+          panel.append(number === line ? element('mark', numbered) : document.createTextNode(numbered));
+        }
+        panel.tabIndex = -1;
+      }
+      container.querySelector('.raw-error')?.remove();
+      container.append(panel);
+      read.textContent = '收起原文';
+      read.setAttribute('aria-expanded', 'true');
+      if (line) panel.focus();
+    } catch (error) {
+      container.querySelector('.raw-error')?.remove();
+      container.append(element('p', error.message, 'evidence raw-error'));
+    } finally {
+      read.disabled = false;
+    }
+  });
+  read.setAttribute('aria-expanded', 'false');
+  return read;
+}
+
 function renderSources(container, data) {
   for (const source of data.sources) {
     const box = element('details');
@@ -438,23 +479,7 @@ function renderSources(container, data) {
         syncDetail();
       }));
     }
-    if (source.has_raw) {
-      const read = button('查看本机原文', async () => {
-        const visible = box.querySelector('.raw-block');
-        if (visible) { visible.remove(); read.textContent = '查看本机原文'; return; }
-        read.disabled = true;
-        try {
-          const original = await load('/api/source/' + source.id);
-          box.append(element('pre', original.text, 'raw-block'));
-          read.textContent = '收起原文';
-        } catch (error) {
-          box.append(element('p', error.message, 'evidence'));
-        } finally {
-          read.disabled = false;
-        }
-      });
-      actions.append(read);
-    }
+    if (source.has_raw) actions.append(rawSourceButton(box, source.id));
     box.append(actions);
     container.append(box);
   }
@@ -517,7 +542,8 @@ function renderDetail(data) {
       const task = Number.isInteger(position) ? record.content.tasks?.[position - 1] : null;
       const context = task?.goal || (fact.scope === 'skill' && !fact.field ? '摘要' : '');
       const label = [value, enrichmentRoles[fact.role], fieldNames[fact.field],
-        fact.raw_line ? '第 ' + fact.raw_line + ' 行' : '', fact.model ? '模型辅助，已核对引文' : '', context]
+        fact.raw_line ? '第 ' + fact.raw_line + ' 行' : '', fact.scope === 'source_action' ? '原文做法' : '',
+        fact.model ? '模型辅助，已核对引文' : '', context]
         .filter(Boolean).join(' · ');
       const row = element('div');
       row.append(element('strong', label), element('blockquote', fact.quote));
@@ -529,6 +555,7 @@ function renderDetail(data) {
         summary?.focus();
         summary?.scrollIntoView({ block: 'nearest' });
       }));
+      if (fact.raw_line) row.append(rawSourceButton(row, data.display_source, fact.raw_line));
       evidence.append(row);
     }
     return evidence;

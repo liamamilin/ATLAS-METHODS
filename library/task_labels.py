@@ -15,7 +15,8 @@ TASK_ACTIONS = {
         r'|\b(?:draft|prepare|write|generate|compose)\b[^.;]{0,42}\b(?:pleading|brief|legal memorandum|legal memo|notice of appeal|patent specification|legal opinion|petition|complaint|settlement agreement|release authorization|disclosure letter|formal notice)\b'
         r'|\b(?:klageschrift|klageerwiderung|schriftsatz|rechtsgutachten|kündigungsschreiben|widerspruchsschreiben)\b[^.;]{0,32}\b(?:entwerfen|erstellen|formulieren|vorbereiten|verfassen)\b'
         r'|\b(?:erstellt|entwirft|formuliert)\b[^.;]{0,60}\b(?:schriftsatz|klageschrift|klageerwiderung|rechtsgutachten)\b'
-        r'|\b(?:redactar|elaborar|preparar|redigir|minutar)\b[^.;]{0,40}\b(?:escrito judicial|contrato|dictamen|petici[oó]n|demanda|peti[cç][aã]o|parecer jur[ií]dico|pe[cç]a processual)\b'),
+        r'|\b(?:redactar|elaborar|preparar|redigir|minutar|produzir)\b[^.;]{0,40}\b(?:escrito judicial|contrato|dictamen|petici[oó]n|demanda|peti[cç][aã]o|parecer jur[ií]dico|pe[cç]a processual|concepto jur[ií]dico|minuta fundamentada)\b'
+        r'|(?:起草|拟定|撰写)[^。；，]{0,45}(?:雇佣协议|转让协议|重申协议|特许经营协议|履约协议|公司在职证明|正式书面陈述|notice of intent to protest\b|esi protocol agreement\b)'),
     'document_findings': ('形成审查结论',
         r'(?:形成|出具|产出|完成|输出|记录|汇总)[^。；，]{0,24}(?:审查结论|评审结论|判断结论|审查成果|审查结果|审查矩阵|审查意见|评审意见|审查清单|核查结论|核查成果|核查结果|核查意见|核查产物)'
         r'|\b(?:draw|document|prepare|summari[sz]e|deliver)\b[^.;]{0,30}\b(?:review findings|review conclusions?|assessment findings)\b'
@@ -28,7 +29,8 @@ TASK_ACTIONS = {
     'legal_research': ('查找法规与判例',
         r'(?:查询|查找|检索|定位|收集|核对|引用)[^。；，]{0,22}(?:判例|法条|法规条文|官方法规|司法解释|裁判文书|立法资料|法律规范|权威法源|官方条文)'
         r'|\b(?:research|find|retrieve|locate|search for|verify)\b[^.;]{0,26}\b(?:case law|legal sources|statutes?|precedents?|court decisions?)\b'
-        r'|\b(?:rechtsprechung|normen|rechtsquellen)\b[^.;]{0,36}\b(?:recherchieren|ermitteln|finden|überprüfen)\b'),
+        r'|\b(?:rechtsprechung|normen|rechtsquellen)\b[^.;]{0,36}\b(?:recherchieren|ermitteln|finden|überprüfen)\b'
+        r'|\b(?:buscar|pesquisar|encontrar|localizar)\b[^.;]{0,29}\b(?:jurisprud[eêé]ncia|jurisprudencia|ac[oó]rd[aã]os)\b'),
     'case_strategy': ('制定争议处理策略',
         r'(?:制定|形成|设计|选择|拟定|梳理|评估)[^。；，]{0,25}(?:诉讼策略|抗辩策略|应诉方案|争议解决方案|上诉策略|谈判策略|辩护策略|索赔方案|救济路径|救济途径|诉讼路径|申请路径|程序路径)'
         r'|\b(?:develop|choose|plan|assess|outline)\b[^.;]{0,38}\b(?:litigation strategy|appeal strategy|defen[sc]e strategy|remedies|procedural options)\b'
@@ -322,6 +324,43 @@ TASK_ACTIONS = {
     'clarify_intent': ('澄清用户意图与需求',
         r'(?:询问|提出)[^。；，]{0,15}(?:澄清问题|必答问题)|(?:澄清|确认|对齐)[^。；，]{0,18}(?:用户的?真实意图|用户意图|用户请求|业务需求|用户要求|关键问题)'
         r'|\b(?:ask|raise)\b[^.;]{0,22}\bclarifying questions\b|\bclarify\b[^.;]{0,22}\b(?:user intent|user request|user requirements|the brief|unclear requirements)\b'),
+    'accounting_treatment': ('确定会计处理与披露',
+        r'(?:编制|确定|应用|完成|分析|选择)[^。；，]{0,26}(?:初始会计处理|会计政策|会计确认|财务列报|会计披露|财务披露|财务报表编制)'
+        r'|\b(?:apply|determine|select|prepare|perform)\b[^.;]{0,38}\b(?:accounting treatment|financial statement disclosures?|accounting recognition|accounting measurement|financial reporting treatment)\b'
+        r'|\b(?:bilanzierung|bilanzielle behandlung|ansatz und bewertung)\b[^.;]{0,35}\b(?:bestimmen|festlegen|prüfen|ermitteln)\b'),
+    'process_payroll': ('办理工资扣缴与社保',
+        r'(?:办理|履行|计算|执行|处理|确定|汇缴|核对)[^。；，]{0,22}(?:工资.{0,8}(?:个税|代扣|扣缴)|薪资.{0,8}(?:代扣|扣缴)|社保缴费|雇主供款|员工供款|养老金供款|工资预扣所得税)'
+        r'|\b(?:prepare|compute|process|calculate|withhold|remit|record)\b[^.;]{0,34}\b(?:payroll run|payroll withholding|payroll tax|social insurance contributions?|social security contributions?|employer contributions?)\b'),
+    'assess_tax_obligations': ('确定纳税与申报义务',
+        r'(?:判断|确定|核查|识别|审查)[^。；，]{0,22}(?:纳税义务|扣缴义务|税务身份|申报义务|缴税义务|应税范围|是否须缴|是否必须申报)'
+        r'|\b(?:determine|identify|assess|verify|establish)\b[^.;]{0,36}\b(?:tax obligations?|filing obligations?|tax liability|withholding obligations?|registration requirements?|taxable status)\b'),
+    'vat_treatment': ('处理增值税交易',
+        r'(?:分析|分类|准备|审核|核对|整理|识别)[^。；，]{0,22}(?:增值税交易|vat\s*申报交易|iva\s*交易|进项税|销项税|增值税(?:抵扣|处理))'
+        r'|\b(?:classify|assess|review|prepare|apply)\b[^.;]{0,32}\b(?:vat treatment|vat transactions?|gst transactions?|iva transactions?|input tax|output tax)\b'),
+    'issue_invoice': ('开具或报送发票',
+        r'(?:生成|开具|报送|提交|上传|作废|更正)[^。；，]{0,18}(?:发票|电子发票|发票数据|发票记录)'
+        r'|\b(?:generate|issue|create|report|submit|upload|cancel|correct)\b[^.;]{0,24}\b(?:invoices?|invoice records?|invoice data|tax invoice)\b'
+        r'|\b(?:emitir|reportar|enviar)\b[^.;]{0,26}\b(?:facturas?|faturas?|facturaci[oó]n electr[oó]nica)\b'),
+    'design_interface_layout': ('设计页面布局与响应式结构',
+        r'(?:设计|实现|创建|调整|组织|规划)[^。；，]{0,22}(?:页面布局|视图布局|响应式布局|界面布局|栅格布局)'
+        r'|\b(?:design|implement|create|adjust|structure)\b[^.;]{0,30}\b(?:web layout|page layout|responsive layout|grid layout|interface layout)\b'),
+    'design_motion': ('设计与制作界面动效',
+        r'(?:设计|制作|创建|实现|调整)[^。；，]{0,24}(?:界面动效|交互动效|滚动动效|滚动显现动画|微交互动画)'
+        r'|\b(?:design|create|implement|prototype)\b[^.;]{0,29}\b(?:interface animation|ui animation|scroll-driven animation|scroll reveal animation)\b'),
+    'improve_accessibility': ('检查与改进界面可访问性',
+        r'(?:评估|审计|修复|检查|测试|改进|改善)[^。；，]{0,22}(?:可访问性|无障碍(?:性|兼容|体验|支持))'
+        r'|\b(?:audit|test|fix|improve|evaluate)\b[^.;]{0,29}\b(?:accessibility|keyboard navigation|screen reader support)\b'),
+    'manage_ui_state': ('实现界面状态与数据流',
+        r'(?:实现|管理|组织|设计|配置)[^。；，]{0,18}(?:视图状态|界面状态|组件状态|客户端状态|状态管理|双向绑定)'
+        r'|\b(?:implement|manage|design|handle)\b[^.;]{0,24}\b(?:ui state|view state|component state|client state|state management)\b'),
+    'verify_source_support': ('核查关键陈述的来源依据',
+        r'(?:核验|核实|验证|交叉核对|查证)[^。；，]{0,20}(?:关键陈述|核心主张|引文准确性|引用是否真实|引用的原始资料)'
+        r'|\b(?:tragende aussagen|tragende rechtss[aä]tze)\b[^.;]{0,65}\b(?:verifizieren|[uü]berpr[uü]fen|absichern|gegenpr[uü]fen)\b'
+        r'|\b(?:verify|cross[- ]check|confirm)\b[^.;]{0,25}\b(?:citation accuracy|cited sources|supporting citations|key claims against|factual claims against)\b'),
+    'review_data_protection': ('审查个人数据处理与隐私影响',
+        r'(?:审查|评估|核查|识别)[^。；，]{0,22}(?:隐私影响|个人数据处理|个人信息处理活动|数据保护影响)'
+        r'|\b(?:assess|review|audit)\b[^.;]{0,35}\b(?:personal data processing|data protection impacts?|privacy impacts?)\b'
+        r'|\b(?:produce|prepare|produzir|elaborar)\b[^.;]{0,18}\b(?:ripd|data protection impact assessment)\b'),
 }
 
 ACTION_PATTERNS = {key: re.compile(pattern, re.I) for key, (_, pattern) in TASK_ACTIONS.items()}

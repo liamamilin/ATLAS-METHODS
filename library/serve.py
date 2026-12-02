@@ -453,7 +453,8 @@ def get_skill(con, skill_id, requested_source):
                                       for entry in index.execute('SELECT * FROM completion_evidence WHERE skill=?', (skill['id'],))}
                     payload['tag_evidence'] = [
                         {**dict(row), 'task_position': row['task_position'] or None,
-                         'scope': 'task' if row['task_position'] else 'skill',
+                         'scope': ('task' if row['task_position'] else 'source_action'
+                                   if row['field'] == 'raw_text' and row['dimension'] == 'task_action' else 'skill'),
                          **provenance.get((row['task_position'], row['dimension'], row['value_id']), {})}
                         for row in unrejected_evidence(rows, rejected)
                     ]

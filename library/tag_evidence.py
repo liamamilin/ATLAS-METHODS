@@ -46,11 +46,12 @@ INPUT_TERMS = {
     'case_material': '案件事实|案卷|案件材料|交易文件|证明材料|陈述材料|证据清单|case file|case facts|transaction documents|verfahrensakte|beweismittel|documentos del caso|documentos probatorios',
     'source_reference': '适用法条|法律条文|适用规范文本|参考原文|来源材料|官方税表说明|参考资料文件|source material|reference documentation|governing statute|reference files|rechtsquellen|aktuelle normfassung|textos normativos',
     'project_context': '现有项目结构|当前系统状态|目标使用场景与约束|用户提供的项目背景|已有方案与约束|project context|current system configuration|existing project structure|project background',
+    'research_question': '用户的研究问题|明确的研究问题|研究问题与范围|research question|research questions|specific research objective',
 }
 OUTPUT_TERMS = {
     'report': '报告|report|reports',
     'document': '文档|说明书|操作手册|备忘录|法律意见书|诉状草稿|答辩状草稿|合同草案|协议草案|税表草稿|docx|readme|documentation|document draft|markdown document|legal memo|legal memorandum|draft contract|draft pleading',
-    'code': '源代码|完整代码|可运行代码|实现代码|代码文件|source code|working code|code patch',
+    'code': '源代码|完整代码|可运行代码|实现代码|代码文件|界面组件代码|前端页面代码|source code|working code|code patch|component and layout code|runnable implementation|program source files',
     'dataset': '数据集|清洗后的数据|dataset|parquet|jsonl|csv|tsv',
     'visualization': '图表|可视化图|chart|charts|visualization|plot',
     'image': '图像文件|图片文件|截图文件|生成的图片|生成的图像|png|jpeg|jpg|webp|image file|screenshot',
@@ -59,15 +60,15 @@ OUTPUT_TERMS = {
     'configuration': '配置文件|生成的配置|已更新的配置|config file|configuration file|generated configurations|updated configuration|dockerfile|compose.yaml',
     'decision_or_plan': '实施计划|项目计划|迁移计划|发布计划|测试计划|行动计划|决策记录|诉讼策略|争议处置方案|申报路线图|可执行路线图|implementation plan|project plan|test plan|decision record|litigation strategy',
     'agreement_draft': '合同文本|合同条款草案|协议文本|协议草稿|协议草案|合同模板|担保协议文本|期权协议草案|vendor agreement template|agreement draft|contract draft|settlement agreement draft|vollständiger vertrag|vertragsfassung|vertragsentwurf|vereinbarungsentwurf|reusable vendor agreement template|minuta de contrato',
-    'filing_draft': '诉状草稿|书面起诉状|起诉书|答辩状|抗辩书|上诉状|异议书|代理词|申请书草稿|判决书草案|court filing draft|draft pleading|pleading template|schriftsatz mit bestimmtem antrag|klageschrift|klageerwiderung|widerspruchsschreiben|motivo de apelación|petição inicial',
-    'assessment_findings': '核查结论|核查结果|审查成果|审查报告|审查结论|审查产物|评审结论|合规结论|审计发现|风险评级|检查结果清单|prüfungsergebnis|prüfprodukt|prüfergebnis|klauselampel|risikoampel|review findings|audit findings|assessment findings',
-    'assessment_matrix': '审查矩阵|案件矩阵|构成要件矩阵|要件矩阵|举证矩阵|事实矩阵|风险矩阵|合规矩阵|争点矩阵|prüfmatrix|tatbestandsmatrix|tatsachenmatrix|anspruchsmatrix|fallbezogene matrix|belegmatrix|risikomatrix|risk matrix|assessment matrix|evidence matrix|matriz de riesgos|matriz de riscos|matriz de análisis',
+    'filing_draft': '诉状草稿|书面起诉状|起诉书|答辩状|抗辩书|上诉状|异议书|代理词|申请书草稿|判决书草案|court filing draft|draft pleading|pleading template|schriftsatz mit bestimmtem antrag|klageschrift|klageerwiderung|widerspruchsschreiben|ausformulierter kostenfestsetzungsantrag|motivo de apelación|petição inicial|minuta fundamentada',
+    'assessment_findings': '核查结论|核查结果|审查成果|审查报告|审查结论|审查产物|评审结论|合规结论|审计发现|风险评级|检查结果清单|prüfungsergebnis|prüfprodukt|prüfergebnis|klauselampel|risikoampel|prüfvermerk|einreichungsreife-ampel|review findings|audit findings|assessment findings|score de risco',
+    'assessment_matrix': '审查矩阵|案件矩阵|构成要件矩阵|要件矩阵|举证矩阵|事实矩阵|风险矩阵|合规矩阵|争点矩阵|prüfmatrix|tatbestandsmatrix|tatsachenmatrix|anspruchsmatrix|fallbezogene matrix|belegmatrix|quellenmatrix|risikomatrix|norm / tatsache / beleg / wertung / gegenargument|risk matrix|assessment matrix|evidence matrix|matriz de riesgos|matriz de riscos|matriz de análisis',
     'checklist': '核查清单|检查清单|提交清单|申请材料清单|验收清单|核验清单|备查清单|准备清单|审查清单|prüfcheckliste|checkliste|review checklist|filing checklist|validation checklist|checklist|lista de verificación|lista de verificação',
     'tax_computation': '应纳税额|应纳税所得额|预扣税额|预提税额|缴费金额|税款计算|预缴金额|雇员缴费金额|雇主缴费总额|salary tax|taxable salary|taxable income|tax due|tax computation|tax amount|withheld tax amount|employer contribution amount|employee contribution total|steuerbetrag|steuerberechnung|impuesto calculado|cálculo del impuesto',
     'implementation_artifact': '已编译的|编译所得|可执行二进制|安装包|编译产物|wasm 文件|compiled binary|compiled artifact|compiled module|distribution package',
     'scope_determination': '适用性判断|是否适用的结论|合规性判断|身份认定结论|会计分类结论|税务处理意见|applicability determination|eligibility determination|residency analysis|tax treatment determination|zuständigkeitsentscheidung|verfassungswidrig oder verfassungsgemäß|anwendbarkeitsprüfung',
     'follow_up_recommendations': '后续行动建议|后续开示建议|优先行动项|下一步行动|行动优先级|整改措施清单|可执行步骤与建议|prioritized action items|recommended next steps|actionable recommendations|implementation recommendations|handlungs­empfehlung|handlungsempfehlung|konkrete nächste schritte|recomendaciones prioritarias',
-    'missing_materials': '缺失材料清单|缺件清单|缺失文件清单|材料缺口清单|待补材料列表|证据缺口清单|fehlende unterlagen liste|lückenliste|nachforderungsliste|missing documents list|list of missing evidence',
+    'missing_materials': '缺失材料清单|缺件清单|缺失文件清单|材料缺口清单|待补材料列表|证据缺口清单|证据缺口说明|fehlende unterlagen liste|lückenliste|nachforderungsliste|missing documents list|list of missing evidence',
     'written_reply': '书面答复|回应草稿|回函草案|客户通知文案|客户答复模板|客户信函草稿|回复模板|通知草稿|rückfrageschreiben|antwortentwurf|mandantenbrief|draft reply|written response|response template|draft notice',
     'connection_status': '连接状态|经验证的连接|已核验的连接状态|账号连接状态|connection status|verified rube mcp availability|connection confirmed|active connector status',
     'technical_design': '技术设计方案|界面设计方案|设计规格|架构设计图|自动化架构|系统上下文图|表结构设计|数据模型图|接口契约|technical design specification|design specification|architecture diagram|automation architecture|system context map|database schema design',
@@ -75,7 +76,7 @@ OUTPUT_TERMS = {
     'edited_copy': '改写文本|重写文本|简化重讲文本|润色稿|审定文案|已编辑副本|变更摘要|shortened response|revised text|rewritten copy|edited copy|change summary|simplified version',
     'clause_revision': '条款修订稿|条款替代文本|合同红线版|红线修订|条款替代措辞|合同条款对照|ersatzformulierung|änderungsfassung|vertragsredline|redline|contract revisions|replacement clauses|revised contract wording',
     'negotiation_position': '谈判立场|谈判底线|谈判备选方案|和解条件区间|verhandlungsposition|verhandlungsstrategie|negotiation position|settlement range|negotiation alternatives',
-    'legal_reasoning': '法律论证摘要|简明法律理由|审查理由|可提交的法律论证|gerichtsfeste kurzbegründung|rechtliche begründung|kurzbegründung|legal reasoning summary|reasoned legal position',
+    'legal_reasoning': '法律论证摘要|简明法律理由|审查理由|可提交的法律论证|gerichtsfeste kurzbegründung|rechtliche begründung|kurzbegründung|landesrechtliche stellungnahme|legal reasoning summary|reasoned legal position',
     'validation_result': '验证结果|校验结果|测试验收结果|通过或失败的判定|测试执行结果|validation results|verification results|test outcome|completed test results|validierungsergebnis',
     'structured_minutes': '会议纪要|董事会纪要|股东会纪要|表决记录|会议记录|besprechungsprotokoll|sitzungsprotokoll|会议决议记录|meeting minutes|board minutes|voting record',
     'open_questions': '需确认事项清单|待确认问题清单|待补查问题|未解决问题清单|offene punkte|offene fragen|open questions list|unresolved issues list|points to verify',
@@ -83,6 +84,7 @@ OUTPUT_TERMS = {
     'brief_or_memo': '备忘录|简报|简要陈述|决策备忘|摘要说明|briefing note|written brief|memo|aktenvermerk|kurzvermerk|research brief|decision brief|case brief',
     'comparison_table': '对照表|比较表|映射表|对比矩阵|比较矩阵|步骤映射|comparison table|mapping table|comparison matrix|vergleichstabelle|zuordnungstabelle',
     'diagram': '架构示意图|流程图|关系图|网络拓扑图|交互流程图|diagram file|flow diagram|data flow diagram|sequence diagram|mermaid diagram|plantuml diagram|flussdiagramm',
+    'issue_draft': '工单草稿|问题单草稿|缺陷工单|github issue draft|bug report draft|draft issue body|draft bug ticket',
 }
 ARTIFACTS = {
     'input_kind': {**{key: term_pattern(terms.casefold()) for key, terms in INPUT_TERMS.items()},
@@ -101,7 +103,8 @@ OUTPUT_EXCLUSIONS = {'document': re.compile(r'文档(?:链接|入口|位置)|按
                      'checklist': re.compile(r'(?:核查|检查|提交|审查|办理)清单的?(?:模板位置|链接)|checklist (?:link|url|location)', re.I),
                      'inventory_list': re.compile(r'(?:清单|列表)(?:的)?(?:链接|路径|下载地址)|list (?:link|location|url)', re.I),
                      'brief_or_memo': re.compile(r'(?:备忘录|简报)的?(?:链接|路径|下载地址)|(?:memo|brief) (?:link|level|location|url)', re.I),
-                     'structured_minutes': re.compile(r'会议记录的?(?:采集权限|录音设置)|meeting minutes (?:url|link|location)', re.I)}
+                     'structured_minutes': re.compile(r'会议记录的?(?:采集权限|录音设置)|meeting minutes (?:url|link|location)', re.I),
+                     'issue_draft': re.compile(r'草稿的?(?:链接|找到位置)|issue draft (?:url|link|location)', re.I)}
 ACTION_EXPLICIT = {key: re.compile(pattern, re.I) for key, pattern in {
     'test': r'(?:编写|撰写|生成|新增|补充|设计|实现)[^，。；]{0,24}(?:测试|用例)(?!报告|结果|总结|清单|统计)|\b(?:write|create|generate|add|implement)\b[^.;]{0,32}\btests?\b(?!\s+(?:report|results?|summary|statistics))',
     'ci': r'(?:配置|设置|搭建|创建|设计|接入)[^，。；]{0,18}(?:(?<![a-z0-9])ci(?![a-z0-9])|持续集成|自动化测试流水线)|\b(?:set up|configure|create|generate|build)\b[^.;]{0,28}\bci\b',
@@ -208,7 +211,8 @@ def evidence_values():
     values['kind']['capability_overview'] = '能力说明'
     values['kind']['security_evaluation'] = '安全评估材料'
     values['input_kind']['case_material'] = '案件或审查材料'
-    values['input_kind'].update({'source_reference': '原始规范或参考资料', 'project_context': '现有项目背景与环境信息'})
+    values['input_kind'].update({'source_reference': '原始规范或参考资料', 'project_context': '现有项目背景与环境信息',
+                                 'research_question': '研究问题与目标'})
     values['output_kind'].update({
         'agreement_draft': '协议或合同草案', 'filing_draft': '诉讼或申请文书',
         'assessment_findings': '审查结论或发现', 'assessment_matrix': '审查或证据矩阵',
@@ -222,7 +226,7 @@ def evidence_values():
         'legal_reasoning': '审查或法律论证', 'validation_result': '验证或测试结果',
         'structured_minutes': '会议纪要或表决记录', 'open_questions': '待核对问题清单',
         'inventory_list': '结构化条目清单', 'brief_or_memo': '简报或备忘录',
-        'comparison_table': '对照或映射表', 'diagram': '关系或流程图',
+        'comparison_table': '对照或映射表', 'diagram': '关系或流程图', 'issue_draft': '工单或缺陷报告草稿',
     })
     return values
 

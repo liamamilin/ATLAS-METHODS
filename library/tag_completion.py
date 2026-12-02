@@ -24,9 +24,12 @@ ENTRY_POINTER = re.compile(r'^\x60?(?:\.\.?/)+[^\r\n\x60<>]+/SKILL\.md\x60?$', r
 REFERENCE_STATEMENT = re.compile(
     r'(?:reference only|general reference|reference overview|draft reference|tax overview|tax reference|'
     r'仅供参考|仅作一般参考|税务概览|税制概览|税制参考|参考资料)', re.I)
+DRAFT_REFERENCE_DESCRIPTION = re.compile(
+    r'^description:\s*["\x27]?source-cited draft:\s*[^\r\n]{8,190}\bunverified\b[^\r\n]{0,30}'
+    r'\bpending local-accountant review\b', re.I)
 PROCEDURE_HEADING = re.compile(
     r'^\s*#{1,6}\s*(?:\d+\.\s*)?(?:workflow|step[- ]by[- ]step|how to|procedure|steps|checklist|'
-    r'操作流程|操作步骤|执行流程|办理步骤|填表步骤|验证流程|清单|具体做法)', re.I)
+    r'filing checklist|filing instructions|操作流程|操作步骤|执行流程|办理步骤|填表步骤|验证流程|清单|具体做法)', re.I)
 PROCEDURE_ITEM = re.compile(
     r'^\s*(?:[0-9]+[.)]|[-*])\s*(?:calculate|compute|submit|enter|file|run|open|verify|first|firstly|'
     r'计算|首先|提交|填写|执行|打开|核验|再将)', re.I)
@@ -212,6 +215,20 @@ def explicit_reference(raw):
                  if not line.lstrip().startswith(('\x60\x60\x60', '~~~')) and REFERENCE_STATEMENT.search(line)), None)
 
 
+def explicit_draft_reference(raw):
+    lines = raw.decode('utf-8').splitlines()
+    if not lines or lines[0] != '---':
+        return None
+    end = next((index for index, line in enumerate(lines[1:], 1) if line == '---'), None)
+    if end is None:
+        return None
+    body = lines[end + 1:]
+    if any(PROCEDURE_HEADING.match(line) or PROCEDURE_ITEM.match(line) for line in body):
+        return None
+    return next(((line, content.strip()) for line, content in enumerate(lines[1:end], 2)
+                 if DRAFT_REFERENCE_DESCRIPTION.match(content)), None)
+
+
 def external_install_pointer(lines):
     nonempty = [(number, text.strip()) for number, text in enumerate(lines, 1) if text.strip()]
     if len(nonempty) > 12 or not any(text.casefold() == 'install: external' for _, text in nonempty):
@@ -244,8 +261,10 @@ def source_stub_pass(database, db, cohort=None):
                 if not proof and row['state'] != 'model_checked':
                     proof = explicit_stub(raw)
                     state, shape = 'verified_stub', 'placeholder'
-                if not proof and not row['has_tasks'] and row['state'] != 'model_checked':
-                    proof = explicit_reference(raw)
+                if not proof and not row['has_tasks']:
+                    proof = explicit_draft_reference(raw)
+                    if not proof and row['state'] != 'model_checked':
+                        proof = explicit_reference(raw)
                     state, shape = 'verified_reference', 'reference_guide'
             except (OSError, ValueError):
                 continue
@@ -368,22 +387,24 @@ def bind_direct_decisions(database, db, path):
             if value not in taxonomy.get(dimension, {}):
                 raise ValueError(f'Unknown tag {dimension}/{value}')
             row = db.execute('SELECT source,state,result FROM work WHERE id=?', (rid,)).fetchone()
-            if not row or row['state'] not in ('needs_raw', 'needs_source', 'needs_model', 'manual_direct'):
+            if not row or row['state'] not in ('needs_raw', 'needs_source', 'needs_model', 'model_candidate',
+                                               'model_checked', 'blind_agreement', 'label_conflict', 'manual_direct'):
                 raise ValueError(f'Unexpected current state for {rid}')
             origin = json.loads(row['source'])
             raw = verified_source(origin)
             content = open_source(origin)
             raw_line = None
-            if pos == 0 and dimension == 'kind':
-                if field == 'raw_text':
-                    raw_line = decision['line']
-                    if type(raw_line) is not int or raw_line < 1:
-                        raise ValueError('Invalid raw line')
-                    text = raw.decode('utf-8').split('\n')[raw_line - 1]
-                elif field in ('title', 'summary'):
-                    text = content.get(field)
-                else:
-                    raise ValueError(f'Unexpected entry field for {rid}')
+            raw_action = pos == 0 and dimension == 'task_action' and not content['tasks']
+            if pos == 0 and field == 'raw_text' and (dimension == 'kind' or raw_action):
+                raw_line = decision['line']
+                lines = raw.decode('utf-8').split('\n')
+                if type(raw_line) is not int or not 1 <= raw_line <= len(lines):
+                    raise ValueError(f'Invalid raw line for {rid}')
+                text = lines[raw_line - 1]
+                if raw_action and (decision.get('quote') != text.strip() or not decision.get('note')):
+                    raise ValueError(f'Raw task action requires a reviewed source quote and note for {rid}')
+            elif pos == 0 and dimension == 'kind' and field in ('title', 'summary'):
+                text = content.get(field)
             elif type(pos) is int and 1 <= pos <= len(content['tasks']) and dimension != 'kind':
                 task = content['tasks'][pos - 1]
                 if field == 'steps':
@@ -401,7 +422,7 @@ def bind_direct_decisions(database, db, path):
             evidence_field = 'applicability' if field == 'when' else field
             result = {'facts': [[pos, dimension, value, evidence_field, text.strip(), None]],
                       'record_sha256': origin['record_sha256'], 'raw_sha256': origin['sha256'], 'raw_line': raw_line,
-                      'support': 'direct', 'source_scope': 'pinned_entry_and_normalized_record',
+                      'support': 'direct', 'source_scope': 'pinned_entry_action' if raw_action else 'pinned_entry_and_normalized_record',
                       'decision_note': decision.get('note')}
             db.execute("UPDATE work SET state='manual_direct',result=? WHERE id=?",
                        (json.dumps(result, ensure_ascii=False), rid))
@@ -442,11 +463,11 @@ def build_preview(database, evidence, db, destination):
                     if not all(dimension in catalog and value in catalog[dimension]
                                for _pos, dimension, value, _field, _quote, _role in facts):
                         raise ValueError(f"Unknown value in checked results for {row['id']}")
-                    if row['state'] in ('verified_fixture', 'verified_stub', 'verified_reference', 'verified_redirect'):
+                    if row['state'] in ('manual_direct', 'verified_fixture', 'verified_stub', 'verified_reference',
+                                        'verified_redirect'):
                         verified_source(origin)
-                        target.execute("DELETE FROM evidence WHERE skill=? AND dimension='kind'", (row['id'],))
-                    if row['state'] == 'manual_direct':
-                        verified_source(origin)
+                        if all(fact[1] == 'kind' for fact in facts):
+                            target.execute("DELETE FROM evidence WHERE skill=? AND dimension='kind'", (row['id'],))
                     target.executemany('INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?,?)',
                                        [(row['id'], *fact) for fact in facts])
                     if row['state'] in ('manual_bound', 'manual_direct', 'verified_stub', 'verified_reference', 'verified_redirect'):
