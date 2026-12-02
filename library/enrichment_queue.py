@@ -152,13 +152,33 @@ def pack_records(items, target_batch, input_char_budget=INPUT_CHAR_BUDGET, outpu
 
 
 FAKE_GENERATION_QUOTE = '假例子：这段话不是任何一条真实记录的原文。'
+FOCUS_VERSION = 'tag-targets/v1'
+FOCUS_GUIDANCE = (
+    '只核对每条记录 TARGET_TAGS 里列出的标签。目标标签是待核对项。有支持才提候选，没有证据时 facts 留空。'
+    '按任务逐项核对，引用保留材料类型、选择关系和条件。文件 ID、仓库状态、期望格式或工具能力不能证明已提供该材料。'
+    '遇到多种可用来源时，只有明示必需的来源才用 required。任务动作用实际执行的动词与对象，背景、建议或禁止语句保持原有性质。\n'
+)
+
+
+def focus_line(skill):
+    targets = skill.get('focus_targets')
+    return 'TARGET_TAGS: ' + ', '.join(targets) + '\n' if targets else ''
+
+
+def keep_focused_facts(skill, annotation):
+    targets = skill.get('focus_targets')
+    if targets:
+        annotation['facts'] = [
+            item for item in annotation['facts']
+            if item.get('support') == 'legacy_unverified' or f"{item['dimension']}/{item.get('value_id')}" in targets
+        ]
 
 
 def batch_generation_prompt(skills):
     blocks = []
     for skill in skills:
         blocks.append(
-            'RECORD\nid: ' + skill['id'] + '\nsource_hash: ' + source_digest(skill) + '\nTEXT\n'
+            'RECORD\nid: ' + skill['id'] + '\nsource_hash: ' + source_digest(skill) + '\n' + focus_line(skill) + 'TEXT\n'
             + prompt_supplied_text(skill) + '\nEND\n'
         )
     example = {
@@ -183,6 +203,7 @@ def batch_generation_prompt(skills):
         '否定句不能写成 required。value_id 不在词表就留空并写 proposed_value，不要自己写成已接受。'
         'task_position 只能是这段 quote 实际出现的任务序号。\n'
         + ROLE_GUIDANCE + '\n'
+        + (FOCUS_GUIDANCE if any(skill.get('focus_targets') for skill in skills) else '')
         + ''.join(blocks)
     )
 
@@ -197,7 +218,7 @@ def batch_review_prompt(rows):
             'program_evidence': item.get('program_evidence'),
         } for item in annotation.get('facts') or [] if item.get('support') != 'legacy_unverified']
         blocks.append(
-            'RECORD\nid: ' + skill['id'] + '\nsource_hash: ' + source_digest(skill) + '\nTEXT\n'
+            'RECORD\nid: ' + skill['id'] + '\nsource_hash: ' + source_digest(skill) + '\n' + focus_line(skill) + 'TEXT\n'
             + prompt_supplied_text(skill) + '\nCANDIDATES_JSON:' + json.dumps(visible, ensure_ascii=False) + '\nEND\n'
         )
     return (
@@ -209,6 +230,8 @@ def batch_review_prompt(rows):
         '每个 fact_decisions 元素复制当前记录内的完整 fact_id 并给出 decision。证据和角色应从该 ID 对应的候选核对。'
         '当候选是 prohibited 且证据明确禁止该动作时，禁止性就是支持这一角色的证据。'
         + ROLE_GUIDANCE + axis_vocabulary_clause() + '\n'
+        + ('对照 TARGET_TAGS 核对候选。目标本身不构成证据。材料对象、角色或作用域不符时拒绝。\n'
+           if any(skill.get('focus_targets') for skill, _ in rows) else '')
         + ''.join(blocks)
     )
 
@@ -512,6 +535,7 @@ def apply_generation(skill, annotation, element, pack_skills):
         kept.append(raw)
     from enrichment import absorb_facts
     absorb_facts(annotation, {'facts': kept}, skill)
+    keep_focused_facts(skill, annotation)
     for item in annotation.get('facts') or []:
         if item.get('support') == 'legacy_unverified':
             continue
@@ -684,8 +708,19 @@ def parse_id_list(text):
 SELECTION_RULE = 'dev-quality-then-throughput/v1'
 
 
+def validate_focus(targets, ids):
+    known = {f'{dimension}/{value}' for dimension, values in value_catalog().items() for value in values}
+    if not isinstance(targets, dict) or set(targets) != set(ids):
+        raise SystemExit('focus file must map each selected record id to its requested tag IDs')
+    for record_id, tags in targets.items():
+        if (not isinstance(tags, list) or not tags or any(not isinstance(tag, str) or tag not in known for tag in tags)
+                or len(tags) != len(set(tags))):
+            raise SystemExit(f'{record_id}: use a nonempty list of unique dimension/value_id tags from the catalogue vocabulary')
+
+
 def _packed_arm(arm_id, skills, batch_size, *, stage, population, scheduled, measurement):
-    packed = pack_records([{'id': skill['id'], 'text': prompt_supplied_text(skill)} for skill in skills], batch_size)
+    packed = pack_records([{'id': skill['id'], 'text': focus_line(skill) + prompt_supplied_text(skill)}
+                           for skill in skills], batch_size)
     groups = packed['groups']
     return {
         'id': arm_id, 'batch_size': batch_size, 'ids': [skill['id'] for skill in skills],
@@ -781,8 +816,12 @@ def plan_label_packs(records, *, excluded=(), will_not_retry=(), max_packs=None,
     }
 
 
-def build_plan(skills, *, batch_sizes, control_ids, development_ids, holdout_ids, caps, fee_policy, benchmark, label_pack=None):
+def build_plan(skills, *, batch_sizes, control_ids, development_ids, holdout_ids, caps, fee_policy,
+               benchmark, label_pack=None, focus_targets=None):
     ids = [skill['id'] for skill in skills]
+    if focus_targets is not None:
+        validate_focus(focus_targets, ids)
+        skills = [dict(skill, focus_targets=focus_targets[skill['id']]) for skill in skills]
     by_id = {skill['id']: skill for skill in skills}
     if benchmark:
         raise SystemExit('benchmark plans are built from separate dev, heldout, and control manifests')
@@ -832,6 +871,8 @@ def build_plan(skills, *, batch_sizes, control_ids, development_ids, holdout_ids
     }
     if label_pack:
         payload['label_pack'] = label_pack
+    if focus_targets is not None:
+        payload['focus'] = {'version': FOCUS_VERSION, 'targets': focus_targets}
     if any(skill.get('input_evidence') for skill in skills):
         if not all(skill.get('input_evidence') for skill in skills):
             raise SystemExit('all records in a task-input plan must have fixed input evidence')
@@ -927,6 +968,11 @@ def load_plan(path):
     sealed.pop('sha256', None)
     if payload.get('schema') != QUEUE_SCHEMA or payload.get('sha256') != digest(sealed):
         raise SystemExit('queue plan seal does not match')
+    if 'focus' in payload:
+        focus = payload['focus']
+        if not isinstance(focus, dict) or focus.get('version') != FOCUS_VERSION:
+            raise SystemExit('unknown queue focus profile')
+        validate_focus(focus.get('targets'), payload['ids'])
     _caps_or_reject(payload.get('caps') or {})
     return payload
 
@@ -1068,6 +1114,9 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
     caps = _caps_or_reject(plan['caps'])
     if plan.get('fee_policy') not in ('strict', 'allow-missing-cost'):
         raise SystemExit('queue fee policy is not sealed')
+    focus_targets = (plan.get('focus') or {}).get('targets')
+    if focus_targets is not None:
+        skills = [dict(skill, focus_targets=focus_targets[skill['id']]) for skill in skills]
     shared = global_writer_lock()
     out.mkdir(parents=True, exist_ok=True)
     store = Store(out)
@@ -1125,7 +1174,8 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
                         rows.append(skill)
                 elif entry and entry.get('phase') == 'generated':
                     rows.append(skill)
-            packed = pack_records([{'id': skill['id'], 'text': prompt_supplied_text(skill)} for skill in rows], arm['batch_size'])
+            packed = pack_records([{'id': skill['id'], 'text': focus_line(skill) + prompt_supplied_text(skill)}
+                                   for skill in rows], arm['batch_size'])
             return packed['groups'], packed['unsent_over_budget']
 
         def mark_unsent(arm):
@@ -1187,6 +1237,7 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
                 for skill in pack:
                     annotation = map_record(skill, skill.get('tasks') or [], source_hash=source_digest(skill))
                     annotation['facts'].extend(rule_candidates(skill, source_digest(skill)))
+                    keep_focused_facts(skill, annotation)
                     bind_scope_task_ids(annotation, skill)
                     dedupe_identical_facts(annotation)
                     prepared[skill['id']] = annotation
@@ -1197,6 +1248,7 @@ def execute_queue(client, plan, skills, ledger, out, *, resume=False, workers=No
                     entry = _entry(ledger.load(), plan, arm, skill) or {}
                     annotation = entry.get('annotation') or map_record(skill, skill.get('tasks') or [], source_hash=source_digest(skill))
                     refresh_closed_phrase_candidates(annotation, skill, source_digest(skill))
+                    keep_focused_facts(skill, annotation)
                     bind_scope_task_ids(annotation, skill)
                     prepared[skill['id']] = annotation
                     rows.append((skill, annotation))

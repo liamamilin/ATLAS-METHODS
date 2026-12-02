@@ -449,13 +449,19 @@ class ClosedLoopTests(unittest.TestCase):
         self.assertIn(('legal', 'administrative'), runtime)
 
     def test_conditions_stay_candidates_until_a_closed_phrase(self):
-        from enrichment import parse_conditions
+        from enrichment import parse_conditions, quote_mentions
         vague = parse_conditions('这里有一些权限方面的条件。')
         self.assertTrue(vague and vague[0]['candidate'] and not vague[0]['accepted'])
         exact = parse_conditions('需要管理员权限才能继续。')
         self.assertEqual(exact[0]['value_id'], 'permission')
         self.assertTrue(exact[0]['accepted'])
         self.assertIn('需要管理员权限', exact[0]['quote'])
+        self.assertTrue(quote_mentions('requirements', 'network', '首次更新数据库可能需要网络访问'))
+        for value, phrase in [('network', '处理核心检查不需要网络'), ('network', '需要网络请求证据'),
+                              ('network', '需要网络访问控制'), ('permission', '不需要管理员权限'),
+                              ('authentication', '检查是否需要登录')]:
+            self.assertFalse(quote_mentions('requirements', value, phrase), phrase)
+            self.assertFalse(any(item['accepted'] for item in parse_conditions(phrase)), phrase)
 
     def test_generation_then_review_reuses_and_stops_on_a_real_charge(self):
         from enrichment import AXES, run_enrichment

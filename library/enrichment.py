@@ -898,12 +898,20 @@ CONDITION_RULES = (
     ('requirements', 'permission', 'required', ('需要管理员权限', '需要管理员')),
     ('side_effects', 'secrets_handling', 'prohibited', ('不要泄露密钥', '不要发送密钥')),
 )
+CONDITION_NON_REQUIREMENTS = {
+    'authentication': r'能力|功能|模块|机制',
+    'network': r'请求(?:证据|日志|记录)|访问控制|流量|拓扑|配置|策略|规则',
+}
 
 
 def condition_phrase_matches(value_id, phrase, text):
-    if value_id == 'authentication':
-        return bool(re.search(r'(?<![不非])(?<!不一定)' + re.escape(phrase) + r'(?!\s*(?:能力|功能|模块|机制))', text))
-    return phrase in text
+    if value_id == 'secrets_handling':
+        return phrase in text
+    suffix = CONDITION_NON_REQUIREMENTS.get(value_id)
+    pattern = r'(?<![不非])(?<!不一定)(?<!是否)(?<!不再)' + re.escape(phrase)
+    if suffix:
+        pattern += rf'(?!\s*(?:{suffix}))'
+    return bool(re.search(pattern, text))
 
 
 def parse_conditions(text):
@@ -1095,7 +1103,7 @@ def quote_mentions(dimension, value_id, quote):
     pattern = ADDITIONAL_PATTERNS.get((dimension, value_id))
     if pattern is not None:
         return bool(pattern.search(folded))
-    if dimension == 'requirements' and value_id == 'authentication':
+    if dimension == 'requirements':
         return any(condition_phrase_matches(value_id, alias, folded) for alias in value_aliases(dimension, value_id))
     return any(alias and alias.casefold() in folded for alias in value_aliases(dimension, value_id))
 
@@ -2391,6 +2399,8 @@ def run(argv=None):
     parser.add_argument('--plan', type=Path, help='Sealed queue plan JSON')
     parser.add_argument('--ledger', type=Path, help='Persistent queue ledger. A new --out does not reset it')
     parser.add_argument('--ids-file', type=Path, help='Queue ids, comma or newline separated, 1 to 96')
+    parser.add_argument('--focus-file', type=Path,
+                        help='Queue plan: JSON object mapping record IDs to lists of dimension/value_id targets')
     parser.add_argument('--include-task-inputs', action='store_true',
                         help='Queue plan: pin and supply inputs from the corresponding normalized SkillRecords')
     parser.add_argument('--batch-sizes', default='8', help='Comma-separated pack targets. Benchmark forces 8,16,32')
@@ -2406,6 +2416,10 @@ def run(argv=None):
     parser.add_argument('--control-manifest', type=Path, help='Official 16-record single-record control manifest. Must be a development subset')
     parser.add_argument('--preparation-sha256', default='', help='Hash of the preparation note. That note is not an executable plan')
     args = parser.parse_args(argv)
+    if args.focus_file and (args.command != 'queue' or args.action != 'plan' or args.ids or args.ids_file
+                            or args.by_label or args.benchmark or args.dev_manifest or args.heldout_manifest
+                            or args.control_manifest):
+        parser.error('--focus-file supplies the IDs for an explicit queue plan')
     if args.command == 'taxonomy':
         report = taxonomy_reconciliation()
         if args.runtime_allowlist:
@@ -2621,6 +2635,12 @@ def run(argv=None):
             raw_ids = parse_id_list(args.ids or '')
             if args.ids_file:
                 raw_ids.extend(parse_id_list(args.ids_file.read_text(encoding='utf-8')))
+            focus_targets = None
+            if args.focus_file:
+                focus_targets = json.loads(args.focus_file.read_text(encoding='utf-8'))
+                if not isinstance(focus_targets, dict):
+                    raise SystemExit('focus file needs a JSON object keyed by record ID')
+                raw_ids = list(focus_targets)
             if not args.database:
                 raise SystemExit('queue plan needs --database')
             if not 1 <= len(raw_ids) <= HARD_MAX_RECORDS:
@@ -2640,7 +2660,7 @@ def run(argv=None):
                 control_ids=parse_id_list(args.control_ids),
                 development_ids=parse_id_list(args.development_ids),
                 holdout_ids=parse_id_list(args.holdout_ids),
-                caps=caps, fee_policy=args.cost_policy, benchmark=args.benchmark,
+                caps=caps, fee_policy=args.cost_policy, benchmark=args.benchmark, focus_targets=focus_targets,
             )
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

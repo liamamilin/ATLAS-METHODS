@@ -292,6 +292,37 @@ class QueueTests(unittest.TestCase):
         return [json.loads(line) for line in Path(log).read_text(encoding='utf-8').splitlines()
                 if line.strip() and json.loads(line)[:1] == ['run']]
 
+    def test_focused_queue_seals_targets_and_reviews_only_the_requested_facts(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            first, second = 'a' * 32, 'b' * 32
+            database = self._database(root, [
+                (first, '需要登录才能继续。', '使用 Python 排查。'),
+                (second, '需要登录才能继续。', '使用 Python 排查。'),
+            ])
+            targets = {first: ['tools/python'], second: ['requirements/authentication']}
+            focus, plan, ledger, log = (root / name for name in ('focus.json', 'plan.json', 'ledger', 'calls.log'))
+            focus.write_text(json.dumps(targets), encoding='utf-8')
+            planned = self._cli([
+                'queue', '--action', 'plan', '--database', str(database), '--focus-file', str(focus),
+                '--batch-sizes', '2', '--max-requests', '2', '--max-turns', '8', '--out', str(plan),
+            ], log=log)
+            self.assertEqual(planned.returncode, 0, planned.stderr + planned.stdout)
+            self.assertEqual(json.loads(plan.read_text())['focus']['targets'], targets)
+            ran = self._cli([
+                'queue', '--action', 'execute', '--database', str(database), '--plan', str(plan),
+                '--ledger', str(ledger), '--opencode', str(write_fake(root)), '--out', str(root / 'staging'),
+            ], log=log)
+            self.assertEqual(ran.returncode, 0, ran.stderr + ran.stdout)
+            state = json.loads((ledger / 'state.json').read_text())
+            for entry in state['records'].values():
+                annotation = entry['annotation']
+                tags = {f"{item['dimension']}/{item['value_id']}" for item in annotation['facts'] if item.get('accepted')}
+                self.assertEqual(tags, set(targets[annotation['record_id']]))
+            for arguments in self._runs(log):
+                for tag in ('tools/python', 'requirements/authentication'):
+                    self.assertIn(f'TARGET_TAGS: {tag}', arguments[-1])
+
     def test_cli_one_request_reviews_many_records_without_promoting_bad_facts(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

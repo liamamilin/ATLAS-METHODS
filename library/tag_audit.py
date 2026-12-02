@@ -9,8 +9,9 @@ from tempfile import NamedTemporaryFile
 
 from enrichment import (
     ADDITIONAL_PATTERNS, DIMENSIONS, SPREADSHEET_PATTERN, Store, attach_normalized_inputs, connect_readonly,
-    enforce_acceptance_invariant, load_catalog, satisfies, task_source_text, value_label,
+    enforce_acceptance_invariant, load_catalog, quote_mentions, satisfies, task_source_text, value_catalog, value_label,
 )
+from task_search import TAG_PATTERNS
 from taxonomy import term_pattern
 
 
@@ -103,6 +104,7 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
     legacy_ids = defaultdict(set)
     record_states = {}
     review_statuses = Counter()
+    requirements = value_catalog()['requirements']
     with closing(connect_readonly(database)) as connection:
         connection.execute('BEGIN')
         meta = {key: json.loads(value) for key, value in connection.execute('SELECT key, value FROM meta')}
@@ -128,6 +130,9 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
             for key, pattern in ADDITIONAL_PATTERNS.items():
                 if pattern.search(folded):
                     signal_ids[key].add(record_id)
+            for value_id in requirements:
+                if quote_mentions('requirements', value_id, folded):
+                    signal_ids['requirements', value_id].add(record_id)
         task_count = 0
         for record_id, goal, when, outputs, tags in connection.execute(
                 'SELECT skill, goal, applicability, outputs, tags FROM catalog_tasks'):
@@ -136,12 +141,21 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
             for key, pattern in ADDITIONAL_PATTERNS.items():
                 if pattern.search(text):
                     signal_ids[key].add(record_id)
+            goal_text = goal.casefold()
+            for value_id, pattern in TAG_PATTERNS['action'].items():
+                if pattern.search(goal_text):
+                    signal_ids['task_action', value_id].add(record_id)
+            for value_id in requirements:
+                if quote_mentions('requirements', value_id, text):
+                    signal_ids['requirements', value_id].add(record_id)
             task_tags = json.loads(tags)
             for kind in ('action', 'tool'):
                 if task_tags.get(kind):
                     legacy_ids[kind].add(record_id)
 
     states = Counter(record_states.values())
+    signal_keys = [*ADDITIONAL_PATTERNS, *(('task_action', key) for key in TAG_PATTERNS['action']),
+                   *(('requirements', key) for key in requirements)]
     report = {
         'catalogue_as_of': meta.get('as_of'), 'snapshot': snapshot,
         'representatives': len(active), 'tasks': task_count,
@@ -161,7 +175,7 @@ def audit(database, enrichment, snapshot=None, pending_out=None, *, task_inputs=
              'signal_records': len(signal_ids[dimension, value_id]),
              'accepted_value_records': len(accepted_ids[dimension, value_id]),
              'signal_without_value': len(signal_ids[dimension, value_id] - accepted_ids[dimension, value_id])}
-            for dimension, value_id in ADDITIONAL_PATTERNS
+            for dimension, value_id in signal_keys
         ],
         'source_signal_scope': 'Literal candidates in summaries and tasks. Counts do not estimate recall or quality.',
     }
