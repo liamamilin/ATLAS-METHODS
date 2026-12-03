@@ -93,11 +93,12 @@ def make_input(row, *, revisit=False):
         for position, task in enumerate(tasks, 1):
             for key, text in [('goal', task['goal']), *(('steps', step['action']) for step in task['steps'])]:
                 text = text.strip()
-                if len(text) >= 13 and text[:420] not in used and not LOW_SIGNAL.match(text):
-                    alternatives.append((position, key, text))
+                if len(text) < 13 or text[:420] in used or LOW_SIGNAL.match(text) or PREPARATION_GOAL.search(text):
+                    continue
+                alternatives.append((key != 'goal', position, key, text))
         if not alternatives:
             return None
-        pos, field, excerpt = alternatives[0]
+        _, pos, field, excerpt = min(alternatives, key=lambda alternative: alternative[:2])
     if not excerpt:
         return None
     item = {'id': row['id'], 'category': source['category'], 'title': source['title'][:110],
@@ -108,7 +109,9 @@ def make_input(row, *, revisit=False):
 
 
 LOW_SIGNAL = re.compile(r'^(?:说明来源|检查是否有|向用户询问|询问用户|先询问|首先询问|'
-                        r'ask (?:the )?(?:user|client)|confirm that a user|explain the limitation)', re.I)
+                        r'先加载|先读取(?:入口|本入口)|收集用户输入|加载工作流并准备环境|'
+                        r'ask (?:the )?(?:user|client)|confirm that a user|explain the limitation|'
+                        r'collect the (?:user inputs?|business profile)|load (?:the )?(?:active brand|workflow context))', re.I)
 PREPARATION_GOAL = re.compile(
     r'^(?:在[^。；，]{0,35}(?:之前|前)(?:先)?(?:收集|核实|确认|准备)|'
     r'在开始(?:之前|前)(?:先)?(?:收集|确认|准备)|初步收集|先收集(?:所需|必要|关键)?(?:信息|材料)|'
@@ -123,7 +126,9 @@ def priority_options(category):
         return FINANCE + LEGAL[:6] + COMMON
     if category == 'ai':
         return AGENT_WORK + SOFTWARE + COMMON
-    if category in ('code', 'operations', 'testing', 'security', 'ai', 'integration', 'engineering'):
+    if category == 'integration':
+        return ('send_message', 'upload_files', 'manage_records') + SOFTWARE + COMMON
+    if category in ('code', 'operations', 'testing', 'security', 'engineering'):
         return SOFTWARE + COMMON
     if category == 'unfiled':
         return COMMON + SOFTWARE + CREATIVE

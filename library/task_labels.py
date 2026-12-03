@@ -64,7 +64,9 @@ TASK_ACTIONS = {
         r'|\b(?:risiken|haftungsrisiken)\b[^.;]{0,30}\b(?:prüfen|identifizieren|bewerten|einschätzen)\b'),
     'configure_integration': ('设置工具集成',
         r'(?:安装|接入|连接|集成|配置|启用|添加|设置|初始化)[^。；，]{0,26}(?:mcp\b|webhook|api key|api 密钥|api 连接|插件|连接器|集成能力|外部服务)'
-        r'|\b(?:connect|install|configure|set up|initialize|enable|integrate)\b[^.;]{0,30}\b(?:mcp|connector|api key|api client|webhook|integration)\b'),
+        r'|\b(?:connect|install|configure|set up|initialize|enable|integrate)\b[^.;]{0,30}\b(?:mcp|connector|api key|api client|webhook|integration)\b'
+        r'|\b(?:prepare rube mcp|activate|establish|verify)\b[^.;]{0,90}\b(?:active [a-z0-9_. -]{1,50}connection|toolkit connection)\b'
+        r'|准备并(?:激活|建立|确认|验证)[^。；，]{0,25}mcp\b[^。；，]{0,30}连接'),
     'invoke_api': ('调用 API 或工具',
         r'(?:调用|执行|发起|发送)[^。；，]{0,20}(?:api\b|http 请求|mcp 工具|工具调用|工具操作|接口请求)(?![^。；，]{0,8}前(?:了解|确认|检查|确定))'
         r'|\b(?:call|invoke|execute|send)\b[^.;]{0,30}\b(?:api requests?|api calls?|api operations?|mcp tools?|http requests?|tool calls?)\b'),
@@ -361,6 +363,12 @@ TASK_ACTIONS = {
         r'(?:审查|评估|核查|识别)[^。；，]{0,22}(?:隐私影响|个人数据处理|个人信息处理活动|数据保护影响)'
         r'|\b(?:assess|review|audit)\b[^.;]{0,35}\b(?:personal data processing|data protection impacts?|privacy impacts?)\b'
         r'|\b(?:produce|prepare|produzir|elaborar)\b[^.;]{0,18}\b(?:ripd|data protection impact assessment)\b'),
+    'send_message': ('发送消息或发布频道通知',
+        r'(?:向|在)[^。；，]{1,27}(?:频道|群聊|工作区)[^。；，]{0,9}(?:发送|发布|投递)(?:消息|通知)'
+        r'|\b(?:send|post|publish)\b[^.;]{0,20}\b(?:message|announcement|notification)\b[^.;]{0,28}\b(?:channel|chat|workspace)\b'),
+    'upload_files': ('上传文件至指定服务',
+        r'(?:上传|传送)[^。；，]{0,21}(?:本地文件|选定文件|指定文件|媒体文件)|将[^。；，]{0,21}(?:本地文件|选定文件|指定文件|媒体文件)上传'
+        r'|\bupload\b[^.;]{0,28}\b(?:local files?|selected files?|media files?|attachments?)\b'),
 }
 
 ACTION_PATTERNS = {key: re.compile(pattern, re.I) for key, (_, pattern) in TASK_ACTIONS.items()}

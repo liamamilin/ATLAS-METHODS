@@ -76,6 +76,17 @@ class TagCompletionTests(unittest.TestCase):
         self.assertEqual(evidence['position'], 2)
         self.assertEqual(evidence['quote'], record['tasks'][1]['goal'])
 
+    def test_source_retry_prefers_a_new_task_goal_over_a_prerequisite(self):
+        row = {'id':'x', 'source':json.dumps({'title':'Legal drafting', 'category':'legal', 'record_sha256':'digest'}),
+               'result':json.dumps({'quote':'Decide whether the entry applies.'})}
+        record = {'tasks':[{'goal':'Decide whether the entry applies.',
+                            'steps':[{'action':'Ask the client to provide the full brief.'}]},
+                           {'goal':'Draft a formal application using the supplied facts.', 'steps':[]}]}
+        with patch('tag_completion_model.open_source', return_value=record):
+            evidence = make_input(row, revisit=True)
+        self.assertEqual((evidence['position'], evidence['field']), (2, 'goal'))
+        self.assertEqual(evidence['quote'], record['tasks'][1]['goal'])
+
     def test_raw_action_requires_the_reviewed_line_and_no_normalized_task(self):
         with tempfile.TemporaryDirectory() as staging, closing(sqlite3.connect(':memory:')) as db:
             db.row_factory = sqlite3.Row

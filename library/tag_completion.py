@@ -34,8 +34,8 @@ PROCEDURE_ITEM = re.compile(
     r'^\s*(?:[0-9]+[.)]|[-*])\s*(?:calculate|compute|submit|enter|file|run|open|verify|first|firstly|'
     r'计算|首先|提交|填写|执行|打开|核验|再将)', re.I)
 REDIRECT_DESCRIPTION = re.compile(
-    r'^\s*(?:description:\s*["\x27]?\s*)?(?:legacy compatibility alias for |alias for /|'
-    r'pointer(?:[.!]| for )|deprecated\s*(?:[—:→-]|[–])\s*(?:superseded|replaced)|'
+    r'^\s*(?:description:\s*["\x27]?\s*)?(?:legacy compatibility alias for |alias for /|deprecated compatibility name for |'
+    r'pointer(?:[.!:]| for )|deprecated\s*(?:[—:→-]|[–])\s*(?:superseded|replaced)|'
     r'this skill is (?:retired|only a redirect))', re.I)
 EXTERNAL_INSTALL_ENTRY = re.compile(r'^provided by [^.]{1,80}\. installs outside this repo\b', re.I)
 
