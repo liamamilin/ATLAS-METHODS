@@ -369,6 +369,25 @@ TASK_ACTIONS = {
     'upload_files': ('上传文件至指定服务',
         r'(?:上传|传送)[^。；，]{0,21}(?:本地文件|选定文件|指定文件|媒体文件)|将[^。；，]{0,21}(?:本地文件|选定文件|指定文件|媒体文件)上传'
         r'|\bupload\b[^.;]{0,28}\b(?:local files?|selected files?|media files?|attachments?)\b'),
+    'manage_access': ('授予、共享或撤销访问权限',
+        r'(?:授予|撤销|移除|调整)[^。；，]{0,24}(?:访问权限|访问权|协作权限|阅读权限)|将[^。；，]{0,24}(?:文件|文件夹|文档|看板)[^。；，]{0,24}(?:与[^。；，]{0,15}共享|共享给)'
+        r'|\b(?:grant|revoke|change|manage)\b[^.;]{0,24}\b(?:access permissions?|access rights?|collaborator access)\b'
+        r'|\bshare\b[^.;]{0,25}\b(?:files?|folders?|documents?|boards?)\b[^.;]{0,24}\bwith\b'),
+    'security_review': ('审计和加固系统安全',
+        r'(?:审查|审计|加固|扫描)[^。；，]{0,22}(?:自有代码|源码安全|安全配置|依赖漏洞|认证配置|网络暴露)'
+        r'|\b(?:audit|review|harden|scan)\b[^.;]{0,27}\b(?:source code security|application security|authentication configuration|repository security)\b'),
+    'forensic_analysis': ('分析和保全事件证据',
+        r'(?:分析|保全|提取|整理)[^。；，]{0,20}(?:内存转储|取证痕迹|取证证据|事件证据|恶意样本的元数据)'
+        r'|\b(?:analyze|inspect|preserve|collect)\b[^.;]{0,26}\b(?:memory dumps?|forensic evidence|incident evidence|malware metadata)\b'),
+    'detect_incidents': ('检测与研判安全事件',
+        r'(?:检测|监测|研判|识别)[^。；，]{0,20}(?:可疑进程|恶意执行|凭据转储活动|可疑认证|横向移动行为|异常登录行为)'
+        r'|\b(?:detect|identify|monitor)\b[^.;]{0,25}\b(?:suspicious logins?|lateral movement|malicious execution|security incidents?)\b'),
+    'prepare_food': ('烹调与制作食品',
+        r'(?:烹调|烹饪|烘烤|腌制|配制)[^。；，]{0,20}(?:菜肴|食品|面包|糕点|果酱|泡菜|酸菜)|制作[^。；，]{0,20}(?:料理|餐点|面包|泡菜|酸菜)'
+        r'|\b(?:cook|prepare|bake|make)\b[^.;]{0,26}\b(?:sauerkraut|bread|pickles?|pastr(?:y|ies)|meal|jam)\b'),
+    'translate_text': ('翻译文本与本地化文档',
+        r'(?:将|把)[^。；，]{0,25}(?:文本|文档|文稿|材料|章节)[^。；，]{0,18}(?:译成|翻译为|翻译成)|为[^。；，]{0,26}生成[^。；，]{0,16}(?:目标语言|指定语言)的?翻译'
+        r'|\b(?:translate|locali[sz]e)\b[^.;]{0,25}\b(?:text|documents?|documentation|articles?|manuscripts?)\b'),
 }
 
 ACTION_PATTERNS = {key: re.compile(pattern, re.I) for key, (_, pattern) in TASK_ACTIONS.items()}

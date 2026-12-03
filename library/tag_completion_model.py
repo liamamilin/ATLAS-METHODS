@@ -15,7 +15,7 @@ ENDPOINT = 'http://127.0.0.1:11434/api/generate'
 
 COMMON = ('evaluate_options', 'classify_items', 'check_eligibility', 'explain_concepts', 'plan_work',
           'review_material', 'review_requirements', 'summarize_material', 'validate_results',
-          'risk_assessment', 'document_findings', 'write_content', 'query_records', 'prepare_follow_up')
+          'risk_assessment', 'document_findings', 'write_content', 'query_records', 'prepare_follow_up', 'manage_access')
 LEGAL = ('interpret_law', 'draft_legal', 'review_agreement', 'legal_research', 'case_strategy', 'compliance_review',
          'deadlines', 'evidence_review', 'organize_case', 'legal_triage', 'court_decision_analysis',
          'prepare_legal_materials', 'structure_review', 'research_legal_matter', 'legal_procedure_filing',
@@ -128,7 +128,9 @@ def priority_options(category):
         return AGENT_WORK + SOFTWARE + COMMON
     if category == 'integration':
         return ('send_message', 'upload_files', 'manage_records') + SOFTWARE + COMMON
-    if category in ('code', 'operations', 'testing', 'security', 'engineering'):
+    if category == 'security':
+        return ('security_review', 'forensic_analysis', 'detect_incidents') + SOFTWARE + COMMON
+    if category in ('code', 'operations', 'testing', 'engineering'):
         return SOFTWARE + COMMON
     if category == 'unfiled':
         return COMMON + SOFTWARE + CREATIVE
