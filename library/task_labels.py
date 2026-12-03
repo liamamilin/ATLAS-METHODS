@@ -19,6 +19,7 @@ TASK_ACTIONS = {
         r'|(?:起草|拟定|撰写)[^。；，]{0,45}(?:雇佣协议|转让协议|重申协议|特许经营协议|履约协议|公司在职证明|正式书面陈述|notice of intent to protest\b|esi protocol agreement\b)'),
     'document_findings': ('形成审查结论',
         r'(?:形成|出具|产出|完成|输出|记录|汇总)[^。；，]{0,24}(?:审查结论|评审结论|判断结论|审查成果|审查结果|审查矩阵|审查意见|评审意见|审查清单|核查结论|核查成果|核查结果|核查意见|核查产物)'
+        r'|(?:形成|产出|完成|输出)[^。；，]{0,18}(?:分渠道复盘|发布复盘|发布后复盘)'
         r'|\b(?:draw|document|prepare|summari[sz]e|deliver)\b[^.;]{0,30}\b(?:review findings|review conclusions?|assessment findings)\b'
         r'|\b(?:prüfprodukt|prüfergebnis|prüfungsergebnis|prüfmatrix|entscheidungsvorlage|prüf- oder entscheidungsmatrix)\b[^.;]{0,85}\b(?:erstellen|dokumentieren|ableiten|ausgeben|formulieren|aufbereiten|liefern)\b'),
     'review_agreement': ('审查协议与条款',
@@ -136,11 +137,13 @@ TASK_ACTIONS = {
         r'|^\s*(?:erläutere[n]?|erkläre[n]?|beschreibe[n]?)\b'),
     'organize_case': ('梳理案件与程序',
         r'(?:梳理|整理|组织|还原|拆解|明确)[^。；，]{0,23}(?:案情|案件脉络|案件材料|案卷|审理阶段|诉讼程序|申诉程序|争议焦点)'
+        r'|(?:编制|制作|生成|整理)[^。；，]{0,18}(?:案卷摘录|案卷摘要)'
         r'|\b(?:organize|structure|map|reconstruct)\b[^.;]{0,35}\b(?:case file|legal proceedings?|procedural history|case timeline)\b'
         r'|\b(?:akte|verfahren|chronologie|sachverhalt)\b[^.;]{0,60}\b(?:ordnen|strukturieren|aufarbeiten|chronologisieren)\b'
         r'|\b(?:fall|tatdynamik|akteninhalt)\b[^.;]{0,32}\b(?:aktenbasiert ordnen|rekonstruieren|strukturieren|aufarbeiten)\b'),
     'operate_commands': ('执行脚本或命令',
-        r'^(?:(?:安装后)?(?:运行|执行|调用))[^。；，]{0,22}(?:脚本|命令|命令行|cli\b)|\b(?:run|execute|invoke)\b[^.;]{0,24}\b(?:scripts?|commands?|cli)\b'),
+        r'^(?:(?:安装后)?(?:运行|执行|调用))[^。；，]{0,22}(?:脚本|命令|命令行|cli\b)|\b(?:run|execute|invoke)\b[^.;]{0,24}\b(?:scripts?|commands?|cli)\b'
+        r'|(?:启动|运行)[^。；，]{0,18}(?:可执行文件|命令行程序)'),
     'configure_settings': ('安装与配置',
         r'^(?:安装|设置|配置|启用|搭建)[^。；，]{1,26}|^(?:install|configure|set up|enable)\b'),
     'market_operation': ('设置和优化营销活动',
@@ -236,6 +239,7 @@ TASK_ACTIONS = {
         r'|\b(?:triage|assign|route|follow up on|resolve)\b[^.;]{0,27}\b(?:support requests?|support tickets?|customer inquiries)\b'),
     'route_work': ('按请求分派任务',
         r'(?:根据|依据)[^。；，]{0,18}(?:请求|任务|意图)[^。；，]{0,18}(?:分派|路由|转交)|(?:分派|路由|转交)[^。；，]{0,18}(?:专项技能|专门流程|专门技能|子流程|专项工具)'
+        r'|将[^。；，]{0,27}(?:事项|请求|任务)[^。；，]{0,14}(?:转到相应指南|分流到相应分析|转交给相关流程)'
         r'|\b(?:route|dispatch|delegate)\b[^.;]{0,25}\b(?:the request|requests|the task|tasks)\b[^.;]{0,30}\b(?:appropriate skill|specialized workflow|specialist)\b'),
     'guided_discovery': ('通过访谈澄清需求与设计',
         r'(?:通过|以|使用)[^。；，]{0,18}(?:访谈|追问|提问)[^。；，]{0,14}(?:澄清|梳理|打磨|完善)(?:.{0,12})(?:需求|计划|设计|方案)'

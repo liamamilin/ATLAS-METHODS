@@ -69,6 +69,26 @@ class TagEvidenceTests(unittest.TestCase):
         self.assertNotIn(('tools', 'rube_mcp'), clues('仅展示示例：使用 Rube MCP 调用工具。'))
         self.assertNotIn(('tools', 'git'), clues('Generate a changelog with git-cliff using conventional commits.'))
 
+    def test_explicit_negation_and_optional_evidence(self):
+        self.assertNotIn(('task_action', 'manage_records'), clues(steps=['从不修改记录']))
+        self.assertNotIn(('task_action', 'financial_calculation'), clues('本概览不计算税额'))
+        self.assertNotIn(('task_action', 'operate_commands'), clues(steps=['Never run parallel scripts.']))
+        self.assertIn(('task_action', 'manage_records'), clues('创建一条日历记录'))
+        self.assertIn(('task_action', 'query_records'), clues('读取已有记录，不创建日历条目'))
+        self.assertNotIn(('output_kind', 'document'), clues(outputs=['API 文档地址']))
+        self.assertIn(('output_kind', 'document'), clues(outputs=['同时交付使用文档和 API 文档地址']))
+        self.assertNotIn(('output_kind', 'document'), clues(outputs=['可选的提取后 handoff.json（由脚本生成，文档所述）']))
+        self.assertIn(('output_kind', 'document'), clues(outputs=['按文档所述生成备忘录']))
+        self.assertNotIn(('input_kind', 'structured_data'), clues(inputs=['可选参数（--json）', 'optional --json']))
+        self.assertIn(('input_kind', 'structured_data'), clues(inputs=['可选：manifest.json']))
+        task = {'goal': '', 'applicability': '', 'inputs': ['可选的 Python 环境'],
+                'outputs': json.dumps(['可选报告', '项目计划或清单', '结果工作簿 .xlsx'])}
+        roles = {(dimension, value): role for dimension, value, _field, _quote, role in task_evidence(task)}
+        self.assertEqual(roles['output_kind', 'report'], 'optional')
+        self.assertEqual(roles['output_kind', 'decision_or_plan'], 'alternative')
+        self.assertEqual(roles['tools', 'python'], 'optional')
+        self.assertIsNone(roles['output_kind', 'spreadsheet'])
+
     def test_combining_sources_requires_a_shared_task(self):
         with sqlite3.connect(':memory:') as index:
             index.row_factory = sqlite3.Row

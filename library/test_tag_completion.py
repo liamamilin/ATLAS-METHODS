@@ -87,6 +87,32 @@ class TagCompletionTests(unittest.TestCase):
         self.assertEqual((evidence['position'], evidence['field']), (2, 'goal'))
         self.assertEqual(evidence['quote'], record['tasks'][1]['goal'])
 
+    def test_correction_preserves_the_prior_model_review(self):
+        with tempfile.TemporaryDirectory() as staging, closing(sqlite3.connect(':memory:')) as db:
+            db.row_factory = sqlite3.Row
+            previous = {'check_call': 72, 'value': 'review_requirements', 'quote': 'Read the brief.'}
+            db.execute('CREATE TABLE work(id, source, state, result)')
+            db.execute('INSERT INTO work VALUES (?,?,?,?)',
+                       ('x', '{"record_sha256":"record","sha256":"entry"}', 'manual_bound', json.dumps(previous)))
+            db.commit()
+            path = Path(staging) / 'change.json'
+            decision = {'id':'x', 'dimension':'task_action', 'value':'structure_design', 'task_position':2,
+                        'field':'goal', 'note':'The design is described in the next task.', 'previous_check_call':71}
+            with patch('tag_completion.require_catalogue'), patch('tag_completion.status'), \
+                    patch('tag_completion.verified_source', return_value=b'# Design'), \
+                    patch('tag_completion_model.open_source', return_value={'tasks':[
+                        {'goal':'Read the brief.'}, {'goal':'Design a reusable component system.'}]}):
+                path.write_text(json.dumps([decision]))
+                with self.assertRaisesRegex(ValueError, 'previous model review'):
+                    bind_direct_decisions(path, db, path)
+                decision['previous_check_call'] = 72
+                path.write_text(json.dumps([decision]))
+                bind_direct_decisions(path, db, path)
+                bind_direct_decisions(path, db, path)
+            updated = json.loads(db.execute('SELECT result FROM work').fetchone()[0])
+            self.assertEqual(updated['previous_model_review'], previous)
+            self.assertEqual(updated['facts'][0][:4], [2, 'task_action', 'structure_design', 'goal'])
+
     def test_raw_action_requires_the_reviewed_line_and_no_normalized_task(self):
         with tempfile.TemporaryDirectory() as staging, closing(sqlite3.connect(':memory:')) as db:
             db.row_factory = sqlite3.Row

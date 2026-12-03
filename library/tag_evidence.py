@@ -20,6 +20,23 @@ VERSION = 'task-evidence/v3'
 COMPATIBLE_VERSIONS = {'task-evidence/v2', VERSION}
 FILENAME = 'tag-evidence.sqlite3'
 NEGATION = re.compile(r'无需|无须|不(?:必|需要|支持|提供|适用|接受|使用|允许|加载)|并非|不要|禁止|\b(?:not required|no need|without|does not|do not|instead of|not applicable)\b', re.I)
+NEGATED_ACTION = re.compile(
+    r'^\s*(?:本(?:概览|资料|任务|流程|技能|步骤|指南|材料)\s*)?'
+    r'(?:也|且|并|均|从)?(?:不得|不应|不必|不要|不会|无需|无须|避免|不)'
+    r'(?:另外|实际|直接|自行|自动|任何|再|也不)?'
+    r'(?:创建|新增|修改|删除|更新|计算|复算|核算|填写|验证|发布|提交|支付|发送|上传|执行|写入|运行)'
+    r"|^\s*(?:never|do not|don't|must not|should not|without)\s+"
+    r'(?:create|modify|change|edit|delete|update|calculate|compute|submit|send|upload|publish|file|execute|run)\b', re.I)
+POSITIVE_CONTINUATION = re.compile(
+    r'[，,；;。\n]|但|而是|改为|地(?:检查|核验|验证|查看|观察|读取)|[）)]\s*(?:记录|检查|汇总|生成)'
+    r'|并(?:保留|记录|列出|生成|提供|加入)|\b(?:instead|rather|but|then)\b', re.I)
+OPTIONAL_EVIDENCE = re.compile(
+    r'^\s*(?:可选(?:的|地)?|按需(?:生成|提供|获取|输出)|optional(?:ly)?\b)'
+    r'|[（(]\s*(?:可选|optional)\s*[）)]\s*[。.]?$', re.I)
+DOCUMENT_ADDRESS = re.compile(r'^\s*(?:api\s*)?文档地址(?:与搜索入口)?\s*$', re.I)
+DOCUMENT_CITATION = re.compile(r'按文档所述|[（(]\s*由(?:脚本|工具)生成[，,]\s*文档所述\s*[）)]')
+FLAG_LIST = re.compile(r'^\s*(?:可选(?:的)?(?:参数|选项)|optional\s+(?:flags?|options?|arguments?))[^\n]*--[a-z]|'
+                       r'^\s*(?:(?:optional|可选)\s*[:：]?\s*)?--[a-z][\w-]*\s*$', re.I)
 FORMAT_REQUEST = re.compile(
     r'(?:输出|导出|返回|结果|目标)(?:的)?(?:文件)?格式|(?:输出|导出)(?:的)?(?:文件)?(?:路径|名)|'
     r'期望产出|需生成的格式|\b(?:output|export)(?: file)? (?:format|path|name)|desired output|'
@@ -98,7 +115,7 @@ INPUT_EXCLUSIONS = {
     'repository': re.compile(r'(?:git\s*)?(?:代码)?仓库(?:状态|历史|元数据)|repository\s+(?:state|status|metadata)|独立于.{0,12}仓库', re.I),
     'image': re.compile(r'图片格式|图像格式|截图能力|image format|svg rendering', re.I),
 }
-OUTPUT_EXCLUSIONS = {'document': re.compile(r'文档(?:链接|入口|位置)|按文档所述|interactive api documentation at', re.I),
+OUTPUT_EXCLUSIONS = {'document': re.compile(r'文档(?:链接|入口|位置)|interactive api documentation at', re.I),
                      'filing_draft': re.compile(r'起诉书(?:期限|送达日期|名称|编号)|答辩状(?:期限|提交日期)|自动检索的', re.I),
                      'checklist': re.compile(r'(?:核查|检查|提交|审查|办理)清单的?(?:模板位置|链接)|checklist (?:link|url|location)', re.I),
                      'inventory_list': re.compile(r'(?:清单|列表)(?:的)?(?:链接|路径|下载地址)|list (?:link|location|url)', re.I),
@@ -237,7 +254,7 @@ def more_action_evidence(goal):
             continue
         for part in COMMA.findall(sentence):
             clause = part.strip()
-            if NEGATION.search(clause) or BACKGROUND_ACTION.match(clause):
+            if NEGATION.search(clause) or NEGATED_ACTION.match(clause) or BACKGROUND_ACTION.match(clause):
                 continue
             for label, pattern in MORE_ACTIONS.items():
                 if pattern.search(clause):
@@ -247,6 +264,13 @@ def more_action_evidence(goal):
         eligibility = MORE_ACTIONS['check_eligibility'].match(opening)
         if eligibility and ',' in eligibility[0] and not NEGATION.search(opening):
             yield 'check_eligibility', opening
+
+
+def only_references_document(text):
+    if DOCUMENT_ADDRESS.fullmatch(text):
+        return True
+    remainder, references = DOCUMENT_CITATION.subn('', text)
+    return references > 0 and not ARTIFACTS['output_kind']['document'].search(remainder.casefold())
 
 
 def task_evidence(task):
@@ -266,13 +290,21 @@ def task_evidence(task):
             if field == 'outputs' and REQUESTED_ARTIFACT_TYPE.search(item):
                 continue
             folded = item.casefold()
-            role = 'alternative' if field == 'outputs' and OUTPUT_ALTERNATIVE.search(item) else None
+            role = None
+            if OPTIONAL_EVIDENCE.search(item):
+                role = 'optional'
+            elif field == 'outputs' and OUTPUT_ALTERNATIVE.search(item):
+                role = 'alternative'
             for label, pattern in ARTIFACTS[dimension].items():
                 exclusion = (INPUT_EXCLUSIONS if field == 'inputs' else OUTPUT_EXCLUSIONS).get(label)
+                if field == 'outputs' and label == 'document' and only_references_document(item):
+                    continue
+                if field == 'inputs' and label == 'structured_data' and FLAG_LIST.search(item):
+                    continue
                 if pattern.search(folded) and not (exclusion and exclusion.search(item)):
                     add(dimension, label, field, item, role)
 
-    if goal and not NEGATION.search(goal) and not BACKGROUND.search(goal):
+    if goal and not (NEGATED_ACTION.match(goal) or NEGATION.search(goal) or BACKGROUND.search(goal)):
         folded = goal.casefold()
         for label, pattern in ACTION_PATTERNS.items():
             if pattern.search(folded):
@@ -290,7 +322,7 @@ def task_evidence(task):
         folded = text.casefold()
         for label, pattern in EVIDENCE_TOOL_PATTERNS.items():
             if pattern.search(folded) and (quote := tool_evidence(text, label, field)):
-                add('tools', label, field, quote)
+                add('tools', label, field, quote, 'optional' if OPTIONAL_EVIDENCE.search(quote) else None)
 
     for clause in CLAUSE_BREAK.split(when):
         if NEGATION.search(clause):
@@ -312,6 +344,46 @@ def task_evidence(task):
         for quote, role in file_overwrite_evidence(text):
             add('side_effects', 'file_overwrite', field, quote, role)
     return rows.values()
+
+
+def refresh_literal_evidence(index, catalogue):
+    """Apply precise quote-based corrections when replaying a previously generated index."""
+    remove, optional = [], []
+    rows = index.execute('''SELECT E.skill,E.task_position,E.dimension,E.value_id,E.quote,E.role
+                            FROM evidence E LEFT JOIN completion_evidence P
+                            USING (skill,task_position,dimension,value_id)
+                            WHERE P.skill IS NULL AND E.dimension IN ('task_action','input_kind','output_kind','tools')''')
+    for skill, task, dimension, value, quote, role in rows:
+        key = skill, task, dimension, value
+        if (dimension == 'task_action' and NEGATED_ACTION.match(quote)
+                and not POSITIVE_CONTINUATION.search(quote.rstrip(' 。.'))):
+            remove.append(key)
+        elif dimension == 'output_kind' and value == 'document' and only_references_document(quote):
+            remove.append(key)
+        elif dimension == 'input_kind' and value == 'structured_data' and FLAG_LIST.search(quote):
+            remove.append(key)
+        elif dimension != 'task_action' and role is None and OPTIONAL_EVIDENCE.search(quote):
+            optional.append(key)
+    key_sql = ' WHERE skill=? AND task_position=? AND dimension=? AND value_id=?'
+    index.executemany('DELETE FROM evidence' + key_sql, remove)
+    index.executemany("UPDATE evidence SET role='optional'" + key_sql, optional)
+    affected = {row[0] for row in remove if not index.execute(
+        "SELECT 1 FROM evidence WHERE skill=? AND dimension<>'kind'", (row[0],)).fetchone()}
+    restored = set()
+    if affected:
+        skills, _ = load_catalog(catalogue, ids=sorted(affected))
+        errors = attach_normalized_inputs(catalogue, skills)
+        for skill in skills:
+            rid = skill['id']
+            expected = index.execute('SELECT record_sha256 FROM input_sources WHERE skill=?', (rid,)).fetchone()
+            if rid in errors or not expected or skill.get('input_evidence', {}).get('record_sha256') != expected[0]:
+                raise ValueError(f'Cannot verify updated task evidence for {rid}')
+            facts = [(rid, task['position'], *fact) for task in skill['tasks'] for fact in task_evidence(task)]
+            index.executemany('INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?,?)', facts)
+            if facts:
+                restored.add(rid)
+    return {'removed': len(remove), 'explicit_optional': len(optional), 'recovered_task_evidence': len(restored),
+            'material_only': len(affected - restored)}
 
 
 def catalogue_stamp(con):

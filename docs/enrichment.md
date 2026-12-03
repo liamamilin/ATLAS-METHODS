@@ -83,6 +83,14 @@ python3 library/tag_completion.py preview \
 
 验收执行 `python3 normalization/run_tests.py`（87 项回归与 1,000 次区间对照）、`python3 -m unittest discover -s library`（150 项）、`node --test library/test_pages_catalog.cjs`（2 项）和 `node --check library/web/app.js`。正式本机页面复测了标签筛选、同任务与跨任务旧链接、模型标签到任务的跳转，以及入口证据行的定位和高亮。逐条台账与最终验收数据保存在本机 `data/library/tag-system-optimization/completion-003/`。
 
+### 全库覆盖后的标签质量复核
+
+2026-12-03 更新本机任务证据索引。移除 87 条规则误命中，包括把禁止的动作计作任务、把格式开关计作结构化数据输入，以及把文档地址计作产出。为 1,115 条有明确措辞的线索补上「可选」角色，含 758 条输入、301 条输出和 56 条工具。6 个条目在移除误命中后，按固定版本记录重新提取了其他有明确依据的任务线索。发布前逐条比对两个索引的覆盖集合。目录仍有 46,608 个可筛选条目，其中 46,073 个有具体任务标签（98.85%），535 个仅有资料形态，250 个有独立审核标签。
+
+从办公、设计、写作、测试、研究与业务各抽取 8 个已有模型辅助标签，使用本机 `qwen3.5:9b-mlx` 复查标签、任务目标与引用的对应关系。48 个标签中，28 个获模型支持，20 个被判为依据不明确。结合固定版本原文和对应任务确认并修正 6 个，例如将设计系统标签绑定到实际产出设计系统的任务，将内容策略标签绑定到规划主题集群的任务。其余 14 个本批未改签。台账保留改签前的模型回执。本次抽查共 4 次请求，使用 4,791 个输入 token、404 个输出 token，请求失败为 0。
+
+最终 SQLite 完整性检查与来源对齐通过。回归通过 `python3 normalization/run_tests.py`（87 项与 1,000 次区间对照）、`python3 -m unittest discover -s library`（152 项）、`node --test library/test_pages_catalog.cjs`（2 项）和 `node --check library/web/app.js`。用 Chrome 在正式本机目录验证了「可选报告」跳转到对应任务、修正后的设计系统标签、旧筛选链接及入口原文行定位。抽查回执、改签决定、验收数据和更新前的索引备份保存在本机 `data/library/tag-system-optimization/quality-004/`。
+
 ## 现有标注流程
 
 这层注释写在目录旁边的 sidecar 里，契约是 `atlas-skill-enrichment/v0.1`。它不写入分类提案 v2，也不改 `skills.review`、覆盖层或规范化原文。

@@ -11,7 +11,8 @@ import sqlite3
 from tempfile import NamedTemporaryFile
 
 from enrichment import ROOT, attach_normalized_inputs, connect_readonly, load_catalog, load_current_annotations, satisfies
-from tag_evidence import FILENAME, catalogue_stamp, evidence_values, open_index, rejected_evidence, task_evidence, unrejected_evidence
+from tag_evidence import (FILENAME, catalogue_stamp, evidence_values, open_index, refresh_literal_evidence, rejected_evidence,
+                          task_evidence, unrejected_evidence)
 from task_labels import fixture_path
 
 DEFAULT_DATABASE = ROOT / 'data/library/catalog.sqlite3'
@@ -388,8 +389,15 @@ def bind_direct_decisions(database, db, path):
                 raise ValueError(f'Unknown tag {dimension}/{value}')
             row = db.execute('SELECT source,state,result FROM work WHERE id=?', (rid,)).fetchone()
             if not row or row['state'] not in ('needs_raw', 'needs_source', 'needs_model', 'model_candidate',
-                                               'model_checked', 'blind_agreement', 'label_conflict', 'manual_direct'):
+                                               'model_checked', 'blind_agreement', 'label_conflict', 'manual_direct',
+                                               'manual_bound'):
                 raise ValueError(f'Unexpected current state for {rid}')
+            current = json.loads(row['result'] or '{}')
+            previous = current.get('previous_model_review')
+            if row['state'] == 'manual_bound':
+                previous = current
+                if decision.get('previous_check_call') != previous['check_call'] or not decision.get('note'):
+                    raise ValueError(f'The previous model review must be identified to replace it for {rid}')
             origin = json.loads(row['source'])
             raw = verified_source(origin)
             content = open_source(origin)
@@ -424,6 +432,8 @@ def bind_direct_decisions(database, db, path):
                       'record_sha256': origin['record_sha256'], 'raw_sha256': origin['sha256'], 'raw_line': raw_line,
                       'support': 'direct', 'source_scope': 'pinned_entry_action' if raw_action else 'pinned_entry_and_normalized_record',
                       'decision_note': decision.get('note')}
+            if previous:
+                result['previous_model_review'] = previous
             db.execute("UPDATE work SET state='manual_direct',result=? WHERE id=?",
                        (json.dumps(result, ensure_ascii=False), rid))
     return status(db)
@@ -475,12 +485,14 @@ def build_preview(database, evidence, db, destination):
                                            [(row['id'], *fact[:3], result.get('model'), result.get('raw_line')) for fact in facts])
                     target.execute('INSERT OR IGNORE INTO input_sources VALUES (?,?)', (row['id'], result['record_sha256']))
                     applied[row['state']] += 1
+                refinements = refresh_literal_evidence(target, database)
                 report = json.loads(target.execute('SELECT report FROM meta').fetchone()[0])
                 report.update({'tagged': target.execute('SELECT COUNT(DISTINCT skill) FROM evidence').fetchone()[0],
                                'facts': target.execute('SELECT COUNT(*) FROM evidence').fetchone()[0],
                                'with_task_tags': target.execute("SELECT COUNT(DISTINCT skill) FROM evidence WHERE dimension<>'kind'").fetchone()[0],
                                'by_dimension': dict(target.execute('SELECT dimension,COUNT(DISTINCT skill) FROM evidence GROUP BY dimension')),
-                               'completion_scope_sha256': original['scope_sha256'], 'completion_applied': applied})
+                               'completion_scope_sha256': original['scope_sha256'], 'completion_applied': applied,
+                               'literal_refinements': refinements})
                 target.execute('UPDATE meta SET report=?', (json.dumps(report),))
             if target.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
                 raise ValueError('The preview SQLite did not pass quick_check')
