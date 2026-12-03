@@ -91,6 +91,14 @@ python3 library/tag_completion.py preview \
 
 最终 SQLite 完整性检查与来源对齐通过。回归通过 `python3 normalization/run_tests.py`（87 项与 1,000 次区间对照）、`python3 -m unittest discover -s library`（152 项）、`node --test library/test_pages_catalog.cjs`（2 项）和 `node --check library/web/app.js`。用 Chrome 在正式本机目录验证了「可选报告」跳转到对应任务、修正后的设计系统标签、旧筛选链接及入口原文行定位。抽查回执、改签决定、验收数据和更新前的索引备份保存在本机 `data/library/tag-system-optimization/quality-004/`。
 
+### 按真实任务复测搜索
+
+2026-12-03 用组件设计、引文核查和审查矩阵三个实际用例核对首屏、任务跳转与原文。Figma 组件创建的中英文查询现在把实际创建组件和变体的两项做法排在前两位，并打开各自的创建任务。自然语言搜索仍保留后续宽匹配结果。使用「设计结构与架构 × Figma」筛选时，移除了三条将已有设计转成代码的误命中，补入一条确实在 Figma 内创建组件的做法。「Figma 转代码」原有的两个文本检索结果仍可查。
+
+修正引文核验动作和「审查/决策矩阵」等真实产出的识别。「核查关键陈述的来源依据 × 报告」从 0 增至 15 个条目，「形成审查结论 × 审查或证据矩阵」从 0 增至 237 个。两组都按同一任务匹配。整体增加 886 条任务线索、移除 3 条 Figma 误命中。发布前逐条对比覆盖，两版均有 46,608 个可筛选条目、46,073 个具体任务标签条目和 250 个有独立审核标签的条目。
+
+与更新前比较，Figma 转代码、React 页面过渡、来源核查文本搜索、发票表格、会议纪要、结构化输入与报告六条对照查询的结果和顺序一致。155 项资料库回归、87 项标准化回归与 1,000 次区间对照、2 项公开目录 JavaScript 测试和 SQLite 完整性检查通过。索引按固定版本记录重建所涉证据，本批模型调用为 0。前后查询、Chrome 验收及回滚快照保存在本机 `data/library/tag-system-optimization/search-005/`。
+
 ## 现有标注流程
 
 这层注释写在目录旁边的 sidecar 里，契约是 `atlas-skill-enrichment/v0.1`。它不写入分类提案 v2，也不改 `skills.review`、覆盖层或规范化原文。

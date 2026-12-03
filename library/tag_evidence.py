@@ -12,7 +12,7 @@ from enrichment import (
     ADDITIONAL_PATTERNS, EXCEL_APPLICATION, SPREADSHEET_PATTERN, attach_normalized_inputs, connect_readonly,
     file_overwrite_evidence, load_catalog, quote_mentions, satisfies, tool_role_from_text, value_catalog, value_label,
 )
-from task_labels import ACTION_PATTERNS as MORE_ACTIONS, TASK_ACTIONS, material_kind
+from task_labels import ACTION_PATTERNS as MORE_ACTIONS, REVIEW_MATRIX_VARIANTS, TASK_ACTIONS, material_kind
 from task_search import FOCUS_TERMS, TAG_PATTERNS, TOOL_TAGS
 from taxonomy import term_pattern
 
@@ -79,7 +79,7 @@ OUTPUT_TERMS = {
     'agreement_draft': '合同文本|合同条款草案|协议文本|协议草稿|协议草案|合同模板|担保协议文本|期权协议草案|vendor agreement template|agreement draft|contract draft|settlement agreement draft|vollständiger vertrag|vertragsfassung|vertragsentwurf|vereinbarungsentwurf|reusable vendor agreement template|minuta de contrato',
     'filing_draft': '诉状草稿|书面起诉状|起诉书|答辩状|抗辩书|上诉状|异议书|代理词|申请书草稿|判决书草案|court filing draft|draft pleading|pleading template|schriftsatz mit bestimmtem antrag|klageschrift|klageerwiderung|widerspruchsschreiben|ausformulierter kostenfestsetzungsantrag|motivo de apelación|petição inicial|minuta fundamentada',
     'assessment_findings': '核查结论|核查结果|审查成果|审查报告|审查结论|审查产物|评审结论|合规结论|审计发现|风险评级|检查结果清单|prüfungsergebnis|prüfprodukt|prüfergebnis|klauselampel|risikoampel|prüfvermerk|einreichungsreife-ampel|review findings|audit findings|assessment findings|score de risco',
-    'assessment_matrix': '审查矩阵|案件矩阵|构成要件矩阵|要件矩阵|举证矩阵|事实矩阵|风险矩阵|合规矩阵|争点矩阵|prüfmatrix|tatbestandsmatrix|tatsachenmatrix|anspruchsmatrix|fallbezogene matrix|belegmatrix|quellenmatrix|risikomatrix|norm / tatsache / beleg / wertung / gegenargument|risk matrix|assessment matrix|evidence matrix|matriz de riesgos|matriz de riscos|matriz de análisis',
+    'assessment_matrix': '审查矩阵|案件矩阵|构成要件矩阵|要件矩阵|举证矩阵|事实矩阵|风险矩阵|合规矩阵|争点矩阵|prüfmatrix|tatbestandsmatrix|tatsachenmatrix|anspruchsmatrix|fallbezogene matrix|belegmatrix|quellenmatrix|risikomatrix|norm / tatsache / beleg / wertung / gegenargument|risk matrix|assessment matrix|evidence matrix|matriz de riesgos|matriz de riscos|matriz de análisis|' + REVIEW_MATRIX_VARIANTS,
     'checklist': '核查清单|检查清单|提交清单|申请材料清单|验收清单|核验清单|备查清单|准备清单|审查清单|prüfcheckliste|checkliste|review checklist|filing checklist|validation checklist|checklist|lista de verificación|lista de verificação',
     'tax_computation': '应纳税额|应纳税所得额|预扣税额|预提税额|缴费金额|税款计算|预缴金额|雇员缴费金额|雇主缴费总额|salary tax|taxable salary|taxable income|tax due|tax computation|tax amount|withheld tax amount|employer contribution amount|employee contribution total|steuerbetrag|steuerberechnung|impuesto calculado|cálculo del impuesto',
     'implementation_artifact': '已编译的|编译所得|可执行二进制|安装包|编译产物|wasm 文件|compiled binary|compiled artifact|compiled module|distribution package',
@@ -116,6 +116,7 @@ INPUT_EXCLUSIONS = {
     'image': re.compile(r'图片格式|图像格式|截图能力|image format|svg rendering', re.I),
 }
 OUTPUT_EXCLUSIONS = {'document': re.compile(r'文档(?:链接|入口|位置)|interactive api documentation at', re.I),
+                     'assessment_matrix': re.compile(r'^\s*(?:作为|供|用于)(?:生成|编制)?\s*(?:后续|进一步)', re.I),
                      'filing_draft': re.compile(r'起诉书(?:期限|送达日期|名称|编号)|答辩状(?:期限|提交日期)|自动检索的', re.I),
                      'checklist': re.compile(r'(?:核查|检查|提交|审查|办理)清单的?(?:模板位置|链接)|checklist (?:link|url|location)', re.I),
                      'inventory_list': re.compile(r'(?:清单|列表)(?:的)?(?:链接|路径|下载地址)|list (?:link|location|url)', re.I),
@@ -193,6 +194,7 @@ TOOL_EXCLUSIONS = {
 }
 TOOL_USE = re.compile(r'使用|借助|通过|依赖|需要|必须|配置|调用|操作|运行|安装|以.{0,18}为基础|\b(?:use[sd]?|using|via|with|requires?|install|run|configure|built with|depends on)\b', re.I)
 TOOL_CONTEXT = re.compile(r'(?:项目|环境|依赖|运行时|客户端|集群|\b(?:runtime|environment|dependency|fixture|cluster|cli)\b)', re.I)
+FIGMA_WORKSPACE = re.compile(r'(?:在|于)\s*figma\s*(?:中|内|里)|\bin figma\b', re.I)
 TOOL_BACKGROUND = re.compile(r'兼容|迁移自|替代|示例|^目标使用场景|\b(?:compatible with|compatibility with|alternative to|for example)\b', re.I)
 TOOL_CLAUSE = re.compile(r'[，,；;。]+')
 
@@ -211,6 +213,7 @@ def tool_evidence(text, label, field):
             if EXCEL_APPLICATION.search(clause):
                 return clause.strip()
         elif (TOOL_USE.search(clause) or TOOL_CONTEXT.search(clause)
+              or (label == 'figma' and field == 'goal' and FIGMA_WORKSPACE.search(clause))
               or (label == 'playwright' and re.search(r'测试|tests?', clause, re.I))
               or (field == 'inputs' and EVIDENCE_TOOL_PATTERNS[label].fullmatch(folded.strip()))):
             return clause.strip()
@@ -384,6 +387,54 @@ def refresh_literal_evidence(index, catalogue):
                 restored.add(rid)
     return {'removed': len(remove), 'explicit_optional': len(optional), 'recovered_task_evidence': len(restored),
             'material_only': len(affected - restored)}
+
+
+def refresh_search_evidence(index, catalogue):
+    """Replay improved search clues from saved tasks against a completion snapshot."""
+    design = ('task_action', 'structure_design')
+    tool = ('tools', 'figma')
+    citation = ('task_action', 'verify_source_support')
+    findings = ('task_action', 'document_findings')
+    matrix = ('output_kind', 'assessment_matrix')
+    matrix_aliases = term_pattern(REVIEW_MATRIX_VARIANTS)
+    targets = defaultdict(set)
+    with closing(connect_readonly(catalogue)) as source:
+        rows = source.execute('SELECT skill,position,goal,outputs FROM catalog_tasks')
+        for rid, position, goal, outputs in rows:
+            if EVIDENCE_TOOL_PATTERNS['figma'].search(goal.casefold()):
+                targets[rid, position].update((design, tool))
+            if MORE_ACTIONS[citation[1]].search(goal):
+                targets[rid, position].add(citation)
+            if matrix_aliases.search(outputs.casefold()):
+                targets[rid, position].update((findings, matrix))
+    ids = sorted({rid for rid, _position in targets})
+    added = removed = 0
+    for start in range(0, len(ids), 512):
+        skills, _ = load_catalog(catalogue, ids=ids[start:start + 512])
+        errors = attach_normalized_inputs(catalogue, skills, include_material_kind=True)
+        for skill in skills:
+            rid = skill['id']
+            expected = index.execute('SELECT record_sha256 FROM input_sources WHERE skill=?', (rid,)).fetchone()
+            if rid in errors or (expected and expected[0] != skill['input_evidence']['record_sha256']):
+                raise ValueError(f'Cannot verify updated search evidence for {rid}')
+            for task in skill['tasks']:
+                position = task['position']
+                refresh = targets.get((rid, position))
+                if not refresh:
+                    continue
+                facts = [fact for fact in task_evidence(task) if fact[:2] in refresh]
+                if design in refresh and not any(fact[:2] == design for fact in facts):
+                    removed += index.execute('''DELETE FROM evidence WHERE skill=? AND task_position=?
+                        AND dimension=? AND value_id=? AND NOT EXISTS (
+                            SELECT 1 FROM completion_evidence P WHERE P.skill=evidence.skill
+                            AND P.task_position=evidence.task_position AND P.dimension=evidence.dimension
+                            AND P.value_id=evidence.value_id)''', (rid, position, *design)).rowcount
+                added += index.executemany('INSERT OR IGNORE INTO evidence VALUES (?,?,?,?,?,?,?)',
+                                           [(rid, position, *fact) for fact in facts]).rowcount
+                if facts and not expected:
+                    index.execute('INSERT OR IGNORE INTO input_sources VALUES (?,?)',
+                                  (rid, skill['input_evidence']['record_sha256']))
+    return {'added': added, 'removed': removed}
 
 
 def catalogue_stamp(con):

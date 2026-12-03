@@ -180,6 +180,25 @@ class LibraryTests(unittest.TestCase):
             result = serve.list_skills(con, {'q': ['准备一场会议并生成会议纪要']})
             self.assertEqual([item['id'] for item in result['items']], ['a', 'b'])
 
+    def test_component_search_prefers_authoring_over_implementing_figma_designs(self):
+        with sqlite3.connect(':memory:') as con:
+            con.row_factory = sqlite3.Row
+            con.executescript(SCHEMA)
+            for key, title in (('a', 'Figma to code'), ('b', 'Figma Designer')):
+                con.execute('INSERT INTO skills VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', (
+                    key, title, '', 'code', 'sample', '', 'unreviewed', 'today',
+                    'owner/example', '', 1, search_text(title), search_text(title),
+                ))
+            add_tasks(con, 'a', 'Figma to code', [{'goal': '将 Figma 设计转成可复用的组件代码'}])
+            add_tasks(con, 'b', 'Figma Designer', [
+                {'goal': '提取 Figma 设计数据'},
+                {'goal': '在 Figma 中构建新的按钮组件及其全部变体'},
+            ])
+            for query in ('在 Figma 里设计一套可复用的组件', 'Build reusable components in Figma'):
+                with self.subTest(query=query):
+                    result = serve.list_skills(con, {'q': [query]})
+                    self.assertEqual((result['items'][0]['id'], result['items'][0]['match']['position']), ('b', 2))
+
     def test_linked_facets_count_distinct_skills_and_require_tags_on_one_task(self):
         with sqlite3.connect(':memory:') as con:
             con.row_factory = sqlite3.Row

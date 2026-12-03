@@ -66,6 +66,14 @@ ANY_TAG_QUERY = 'tags:(' + ' OR '.join('tag' + key for key in (*ACTION_TAGS, *TO
 WORDS = re.compile(r'[\u3400-\u9fff]+|[a-z0-9]+')
 STOP_WORDS = set('a an the and of to for by in at from with is be how do i can my need want help me it'.split())
 FILLER = ('我想', '怎么', '一个', '一下', '可能', '需要', '导致', '请帮', '是否', '找出', '如何', '可以', '准备')
+COMPONENT_DESIGN_QUERY = re.compile(
+    r'(?:设计|创建|构建|制作|建立)[^，。]{0,15}(?:可复用的?组件|组件库|组件集|组件变体|设计系统)'
+    r'|\b(?:design|create|build)\b[^.,]{0,26}\b(?:a design system|component librar(?:y|ies)|reusable components?|component variants?)\b')
+COMPONENT_DESIGN_GOALS = (
+    '构建组件库', '建立组件库', '创建组件库', '创建组件集', '设计组件变体', '构建组件变体',
+    '设计可复用的组件', '创建可复用组件', '构建设计系统', '创建新的组件', 'build a component library',
+    'create a component library', 'design reusable components', 'build reusable components', 'create reusable components',
+)
 
 
 def matching_tags(text, kind):
@@ -123,10 +131,15 @@ def match_query(query, action='', tool=''):
     purpose = [f'{{goal outputs}}:"{index_text(term)}"'
                for key in dict.fromkeys([*actions, action])
                for term in FOCUS_TERMS.get(key, '').split('|') if term]
+    component_design = 'figma' in tools and COMPONENT_DESIGN_QUERY.search(query)
+    if component_design:
+        component_goals = [f'goal:"{index_text(term)}"' for term in COMPONENT_DESIGN_GOALS]
+        component_goals.append(f'(goal:"{index_text("构建新的")}" AND goal:"{index_text("组件")}" AND goal:"{index_text("变体")}")')
+        purpose.append('(tags:tagfigma AND (' + ' OR '.join(component_goals) + '))')
     focus = ' OR '.join(purpose) or None
     words = WORDS.findall(query)
     natural = len(words) >= 5 or sum(len(word) for word in words if not word.isascii()) >= 8
-    if not actions and not natural:
+    if not actions and not natural and not component_design:
         return ' AND '.join(filters), False, focus
 
     hints = []
@@ -151,6 +164,8 @@ def match_query(query, action='', tool=''):
         expr = clues
         if tools and expr:
             expr = '(' + ' OR '.join('tags:tag' + key for key in tools) + ') AND (' + expr + ')'
+    if component_design:
+        expr = f'({expr}) OR ({focus})' if expr else focus
     if not expr:
         return ' AND '.join(filters), False, focus
     return ' AND '.join([*filters, '(' + expr + ')']), True, focus

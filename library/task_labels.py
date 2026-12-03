@@ -3,6 +3,9 @@ import re
 from pathlib import PurePosixPath
 
 
+REVIEW_MATRIX_VARIANTS = '审查或决策矩阵|审查或决定矩阵|审查/决策矩阵|核查或决策矩阵|核查/决策矩阵|prüf- oder entscheidungsmatrix'
+
+
 TASK_ACTIONS = {
     'interpret_law': ('分析法律适用',
         r'(?:判断|明确|确定|审查|分析|识别|评估)(?:其|相关|所涉|本案|具体|是否|应|何种|适用的?){0,4}'
@@ -19,7 +22,7 @@ TASK_ACTIONS = {
         r'|(?:起草|拟定|撰写)[^。；，]{0,45}(?:雇佣协议|转让协议|重申协议|特许经营协议|履约协议|公司在职证明|正式书面陈述|notice of intent to protest\b|esi protocol agreement\b)'),
     'document_findings': ('形成审查结论',
         r'(?:形成|出具|产出|完成|输出|记录|汇总)[^。；，]{0,24}(?:审查结论|评审结论|判断结论|审查成果|审查结果|审查矩阵|审查意见|评审意见|审查清单|核查结论|核查成果|核查结果|核查意见|核查产物)'
-        r'|(?:形成|产出|完成|输出)[^。；，]{0,18}(?:分渠道复盘|发布复盘|发布后复盘)'
+        rf'|(?:形成|产出|完成|输出|交付)[^。；，]{{0,18}}(?:分渠道复盘|发布复盘|发布后复盘|{REVIEW_MATRIX_VARIANTS})'
         r'|\b(?:draw|document|prepare|summari[sz]e|deliver)\b[^.;]{0,30}\b(?:review findings|review conclusions?|assessment findings)\b'
         r'|\b(?:prüfprodukt|prüfergebnis|prüfungsergebnis|prüfmatrix|entscheidungsvorlage|prüf- oder entscheidungsmatrix)\b[^.;]{0,85}\b(?:erstellen|dokumentieren|ableiten|ausgeben|formulieren|aufbereiten|liefern)\b'),
     'review_agreement': ('审查协议与条款',
@@ -107,8 +110,13 @@ TASK_ACTIONS = {
         r'(?:(?<!的)剪辑|渲染|生成|合成|编排|导出|制作)[^。；，]{0,20}(?:视频|动画|静帧|镜头|音频|音轨|字幕|图像|插画)'
         r'|\b(?:render|edit|produce|generate|export|compose)\b[^.;]{0,30}\b(?:videos?|audio|keyframes?|captions?|animations?|images?)\b'),
     'structure_design': ('设计结构与架构',
-        r'(?:设计|构建|规划|定义|建模)[^。；，]{0,20}(?:架构|数据模型|设计系统|状态机|图表|流程图|布局|模式结构)'
-        r'|\b(?:design|model|define|build)\b[^.;]{0,30}\b(?:architecture|data models?|design system|state machine|layouts?|diagrams?)\b'),
+        r'(?:(?<!结构化)(?<!指定的)设计(?!节点|数据|稿|令牌|系统(?:中|的|要求|约定)|与)|构建|规划|定义|建模)'
+        r'(?:(?!(?:指定的|已有|现有|转成|转为|转换|转化|参考|对照|符合|冲突))[^。；，]){0,20}'
+        r'(?:架构|数据模型|设计系统|状态机|图表|流程图|布局|模式结构)'
+        r'|(?:设计|构建|创建|建立|定义|生成)[^。；，]{0,16}(?:组件库|组件体系|组件集|组件变体|可复用的?组件|组件及其[^。；，]{0,6}变体)'
+        r'|\b(?:design|model|define|build|create|generate)\b(?! (?:nodes?|context|data|tokens?)\b)'
+        r'(?:(?!\b(?:existing|from|based on|convert|match)\b)[^.;,]){0,30}'
+        r'\b(?:architecture|data models?|design systems?|state machines?|layouts?|diagrams?|component librar(?:y|ies)|reusable components?|component variants?)\b'),
     'research_market': ('调研市场与用户',
         r'(?:调研|研究|分析|调查|评估|比较)[^。；，]{0,19}(?:用户需求|客户反馈|竞争对手|竞品|市场机会|交易趋势|市场表现|广告表现|内容趋势)'
         r'|\b(?:research|analy[sz]e|survey|evaluate|compare)\b[^.;]{0,24}\b(?:competitors?|customer feedback|market trends|user needs|ad performance)\b'),
@@ -360,7 +368,10 @@ TASK_ACTIONS = {
         r'(?:实现|管理|组织|设计|配置)[^。；，]{0,18}(?:视图状态|界面状态|组件状态|客户端状态|状态管理|双向绑定)'
         r'|\b(?:implement|manage|design|handle)\b[^.;]{0,24}\b(?:ui state|view state|component state|client state|state management)\b'),
     'verify_source_support': ('核查关键陈述的来源依据',
-        r'(?:核验|核实|验证|交叉核对|查证)[^。；，]{0,20}(?:关键陈述|核心主张|引文准确性|引用是否真实|引用的原始资料)'
+        r'(?:核查|核验|核实|验证|交叉核对|查证)[^。；，]{0,20}(?:关键陈述|核心主张|引文准确性|引用是否真实|引用的原始资料)'
+        r'|(?:核查|核验|核实|校验|逐条核对)(?![、，])(?:已汇编的研究材料及其来源、)?[^。；，]{0,14}'
+        r'(?:(?:引文|引证|引用)(?!的?(?:格式|样式|数量))|判例出处)'
+        r'|\b(?:verify|cross[- ]check|validate)\b(?: (?:the|every|all|individual|legal|case-law)){0,3} (?:citations?|quotations?)\b(?! (?:style|formatting|count))'
         r'|\b(?:tragende aussagen|tragende rechtss[aä]tze)\b[^.;]{0,65}\b(?:verifizieren|[uü]berpr[uü]fen|absichern|gegenpr[uü]fen)\b'
         r'|\b(?:verify|cross[- ]check|confirm)\b[^.;]{0,25}\b(?:citation accuracy|cited sources|supporting citations|key claims against|factual claims against)\b'),
     'review_data_protection': ('审查个人数据处理与隐私影响',

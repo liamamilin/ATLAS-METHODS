@@ -89,6 +89,27 @@ class TagEvidenceTests(unittest.TestCase):
         self.assertEqual(roles['tools', 'python'], 'optional')
         self.assertIsNone(roles['output_kind', 'spreadsheet'])
 
+    def test_component_authoring_and_design_references_are_distinct(self):
+        found = clues('在 Figma 中构建新的按钮组件及其全部变体')
+        self.assertIn(('task_action', 'structure_design'), found)
+        self.assertIn(('tools', 'figma'), found)
+        self.assertIn(('task_action', 'structure_design'), clues('Create reusable components in Figma'))
+        self.assertNotIn(('task_action', 'structure_design'),
+                         clues('将指定的 Figma 设计转成符合项目设计系统约定的界面'))
+        self.assertNotIn(('task_action', 'structure_design'),
+                         clues(steps=['调用工具获取结构化设计数据（布局和尺寸）', '遇到设计与设计系统令牌冲突时']))
+
+    def test_verifying_citations_and_delivering_review_matrices(self):
+        found = clues('核查英国判例或法条引用，并按分级结论报告结果', outputs=['逐项核查报告'])
+        self.assertIn(('task_action', 'verify_source_support'), found)
+        self.assertIn(('output_kind', 'report'), found)
+        self.assertNotIn(('task_action', 'verify_source_support'), clues('核查引用格式'))
+        self.assertNotIn(('task_action', 'verify_source_support'), clues('核对庭审记录，进行可追溯的核验、引用与自检'))
+        found = clues('形成可操作的审查或决定矩阵及后续行动方案', outputs=['审查/决策矩阵：规范与证据'])
+        self.assertIn(('task_action', 'document_findings'), found)
+        self.assertIn(('output_kind', 'assessment_matrix'), found)
+        self.assertNotIn(('output_kind', 'assessment_matrix'), clues(outputs=['作为后续审查/决策矩阵的基础']))
+
     def test_combining_sources_requires_a_shared_task(self):
         with sqlite3.connect(':memory:') as index:
             index.row_factory = sqlite3.Row
